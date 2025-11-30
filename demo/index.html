@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>MyGRID Demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #f4f6fb;
+        color: #0d1117;
+        font-family: 'Inter', system-ui, sans-serif;
+      }
+      h1 {
+        font-weight: 600;
+      }
+      .playground {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(300px, 420px);
+        gap: 24px;
+        align-items: start;
+      }
+      textarea {
+        width: 100%;
+        min-height: 180px;
+        background: #ffffff;
+        color: #0d1117;
+        border: 1px solid #cfd8e3;
+        border-radius: 8px;
+        padding: 12px;
+        font-family: 'Inter', system-ui, sans-serif;
+        font-size: 14px;
+      }
+
+      button {
+        border: 1px solid #cfd8e3;
+        background: #fff;
+        color: #0d1117;
+        border-radius: 8px;
+        padding: 10px 12px;
+        cursor: pointer;
+        font-weight: 500;
+        transition: background 0.15s ease, color 0.15s ease, border 0.15s ease;
+      }
+
+      button:hover {
+        border-color: #2563eb;
+        color: #2563eb;
+      }
+
+      .grid-wrapper {
+        max-width: 1100px;
+        border: 1px solid #cfd8e3;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #ffffff;
+        padding: 6px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      }
+
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .panel-card {
+        background: #ffffff;
+        border: 1px solid #dde4f0;
+        border-radius: 12px;
+        padding: 16px;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+      }
+
+      .panel-card h3 {
+        margin: 0 0 12px;
+        font-size: 16px;
+      }
+
+      .panel-description {
+        margin: 0 0 16px;
+        font-size: 13px;
+        color: #5f6b7c;
+      }
+
+      .panel-card pre {
+        background: #f1f5f9;
+        border-radius: 8px;
+        padding: 8px;
+        font-size: 12px;
+        color: #0f172a;
+        max-height: 120px;
+        overflow: auto;
+      }
+
+      .panel-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .panel-actions.inline {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+
+      .panel-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+
+      .panel-field label {
+        font-size: 13px;
+        color: #5f6b7c;
+      }
+
+      select {
+        border: 1px solid #cfd8e3;
+        border-radius: 8px;
+        padding: 8px 10px;
+        background: #fff;
+        font-size: 14px;
+        color: #0d1117;
+        font-family: 'Inter', system-ui, sans-serif;
+      }
+
+      core-grid {
+        display: block;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>MyGRID – Démonstration</h1>
+    <p>Essayez différents jeux de données, thèmes et modes (client/server) ci-dessous.</p>
+    <div class="playground">
+      <div>
+        <div class="grid-wrapper">
+          <core-grid id="demo-grid"></core-grid>
+        </div>
+      </div>
+      <div class="sidebar">
+        <section class="panel-card">
+          <h3>Configuration (JSON)</h3>
+          <p class="panel-description">Collez votre configuration pour mettre à jour la grille en direct.</p>
+          <textarea id="config-editor"></textarea>
+          <div class="panel-actions">
+            <button id="apply-config">Appliquer</button>
+            <button id="save-preset">Sauver preset filtres</button>
+            <button id="load-preset">Charger preset filtres</button>
+            <button id="clear-filters">Effacer filtres</button>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <h3>Modes & pagination</h3>
+          <p class="panel-description">Activez le mode serveur, la pagination ou l’auto-resize.</p>
+          <div class="panel-actions" id="mode-actions">
+            <button id="toggle-mode">Mode Server : OFF</button>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <h3>Pinning & colonnes</h3>
+          <div class="panel-field">
+            <label for="pinning-select">Zones de pin autorisées</label>
+            <select id="pinning-select">
+              <option value="both" selected>Pin gauche & droite</option>
+              <option value="left">Pin gauche uniquement</option>
+              <option value="right">Pin droite uniquement</option>
+              <option value="none">Pin désactivé</option>
+            </select>
+          </div>
+          <div class="panel-actions" id="pinning-actions"></div>
+        </section>
+
+        <section class="panel-card">
+          <h3>Langue & thème</h3>
+          <div class="panel-field">
+            <label for="locale-select">Langue</label>
+            <select id="locale-select">
+              <option value="fr" selected>Français</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="panel-field">
+            <label for="theme-select">Thème</label>
+            <select id="theme-select">
+              <option value="light" selected>Clair</option>
+              <option value="dark">Sombre</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <h3>Diagnostics</h3>
+          <p class="panel-description">Affiche une ligne de statut sous la grille.</p>
+          <div class="panel-actions" id="diagnostics-actions"></div>
+          <pre id="diagnostics-output">Diagnostics désactivés</pre>
+        </section>
+
+        <section class="panel-card">
+          <h3>Sélection</h3>
+          <p class="panel-description">Active la colonne de cases à cocher et inspecte la sélection.</p>
+          <div class="panel-actions" id="selection-actions"></div>
+          <pre id="selection-output">Aucune sélection</pre>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="../dist/core-grid.js"></script>
+    <script type="module" src="./demo.js"></script>
+  </body>
+</html>
+

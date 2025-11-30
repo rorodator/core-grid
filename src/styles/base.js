@@ -1,0 +1,605 @@
+export const baseStyles = `
+:host {
+  --core-grid-font-family: 'Inter', system-ui, sans-serif;
+  --core-grid-bg: #0b0c0f;
+  --core-grid-header-bg: #15171c;
+  --core-grid-header-color: #f6f6f6;
+  --core-grid-header-height: 48px;
+  --core-grid-row-bg: #111218;
+  --core-grid-row-alt-bg: #0d0e13;
+  --core-grid-row-hover-bg: #1d1f27;
+  --core-grid-row-selected-bg: #192b25;
+  --core-grid-border-color: #232531;
+  --core-grid-accent: #1ad1a5;
+  --core-grid-pin-color: var(--core-grid-accent);
+  --core-grid-warning: #f5a524;
+  --core-grid-filter-bg: #0a0b10;
+  --core-grid-filter-color: #f6f6f6;
+  --core-grid-filter-border: #2f3241;
+  --core-grid-pin-popover-bg: var(--core-grid-filter-bg);
+  --core-grid-pin-popover-color: var(--core-grid-filter-color);
+  --core-grid-pin-popover-border: var(--core-grid-filter-border);
+  --core-grid-font-size: 13px;
+  --core-grid-pinned-left-width: 0px;
+  --core-grid-pinned-right-width: 0px;
+  display: block;
+  font-family: var(--core-grid-font-family);
+  color: var(--core-grid-header-color);
+  position: relative;
+  contain: paint;
+}
+
+.grid-root {
+  background: var(--core-grid-bg);
+  border: 1px solid var(--core-grid-border-color);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.grid-popovers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.grid-popovers .filter-popover {
+  pointer-events: auto;
+}
+
+.grid-toolbar {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--core-grid-border-color);
+  gap: 8px;
+}
+
+.grid-toolbar button {
+  background: transparent;
+  border: 1px solid var(--core-grid-border-color);
+  border-radius: 4px;
+  color: var(--core-grid-header-color);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.grid-toolbar button:hover {
+  border-color: var(--core-grid-accent);
+  color: var(--core-grid-accent);
+}
+
+.export-menu {
+  position: absolute;
+  min-width: 180px;
+  background: var(--core-grid-bg);
+  border: 1px solid var(--core-grid-border-color);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 30;
+  right: 0;
+}
+
+.export-menu button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--core-grid-border-color);
+  background: transparent;
+  color: var(--core-grid-header-color);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.export-menu button:hover:not(:disabled) {
+  border-color: var(--core-grid-accent);
+  color: var(--core-grid-accent);
+}
+
+.grid-header {
+  display: flex;
+  position: relative;
+.grid-popovers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  z-index: 20;
+}
+
+  background: var(--core-grid-header-bg);
+  border-bottom: 1px solid var(--core-grid-border-color);
+  user-select: none;
+}
+
+.grid-header-left,
+.grid-header-right {
+  display: inline-flex;
+}
+
+.grid-header-scroll {
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+  position: relative;
+}
+
+.grid-header-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.grid-header-center {
+  display: inline-flex;
+  width: max-content;
+  min-width: 100%;
+}
+
+.grid-root[data-auto-resize="true"] .grid-header-center {
+  width: 100%;
+}
+
+.grid-header-cell {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: var(--core-grid-font-size);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  border-right: 1px solid var(--core-grid-border-color);
+  z-index: 1;
+  background: var(--core-grid-header-bg);
+  box-sizing: border-box;
+}
+
+.grid-header-cell:last-child {
+  border-right: none;
+}
+
+.grid-header-cell .resize-handle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 4px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.grid-header-cell.dragging {
+  opacity: 0.6;
+}
+
+.filter-button {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--core-grid-header-color);
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.filter-button svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.filter-button.active {
+  color: var(--core-grid-accent);
+}
+
+.column-affordances {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pin-button {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--core-grid-header-color);
+  padding: 2px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.5;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.pin-button svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.pin-button:hover {
+  opacity: 0.8;
+}
+
+.pin-button.active {
+  opacity: 1;
+  color: var(--core-grid-pin-color);
+}
+
+.filter-popover {
+  position: absolute;
+  background: var(--core-grid-filter-bg);
+  color: var(--core-grid-filter-color);
+  border: 1px solid var(--core-grid-filter-border);
+  border-radius: 6px;
+  padding: 16px 16px 12px 12px;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.4);
+  min-width: 200px;
+  z-index: 1;
+  pointer-events: auto;
+}
+
+.filter-close-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  color: var(--core-grid-filter-color);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.filter-close-button:hover {
+  color: var(--core-grid-accent);
+}
+
+.pin-popover {
+  position: absolute;
+  background: var(--core-grid-pin-popover-bg);
+  color: var(--core-grid-pin-popover-color);
+  border: 1px solid var(--core-grid-pin-popover-border);
+  border-radius: 6px;
+  padding: 6px;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35);
+  min-width: 160px;
+  z-index: 2;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pin-popover button {
+  background: transparent;
+  border: 1px solid var(--core-grid-pin-popover-border);
+  color: var(--core-grid-pin-popover-color);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: var(--core-grid-font-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pin-popover button:hover {
+  border-color: var(--core-grid-accent);
+  color: var(--core-grid-accent);
+}
+
+.filter-title {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--core-grid-filter-color);
+  margin-bottom: 6px;
+}
+
+.filter-popover input,
+.filter-popover select {
+  width: 100%;
+  background: var(--core-grid-row-bg);
+  border: 1px solid var(--core-grid-filter-border);
+  border-radius: 4px;
+  color: var(--core-grid-filter-color);
+  padding: 6px;
+  font-size: var(--core-grid-font-size);
+  box-sizing: border-box;
+}
+
+.filter-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.filter-actions button {
+  background: transparent;
+  border: 1px solid var(--core-grid-filter-border);
+  color: var(--core-grid-filter-color);
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.filter-number-range,
+.filter-date-range,
+.filter-options,
+.filter-multi-select-advanced,
+.filter-multi-checkbox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 240px;
+}
+
+.filter-options select {
+  width: 100%;
+}
+
+.filter-options-container,
+.filter-checkbox-list {
+  max-height: 220px;
+  overflow: auto;
+  background: var(--core-grid-row-bg);
+  border: 1px solid var(--core-grid-filter-border);
+  border-radius: 4px;
+  padding: 4px;
+  text-align: left;
+}
+
+.filter-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.filter-options-container label,
+.filter-checkbox-list label {
+  width: 100%;
+}
+
+.filter-option-item,
+.filter-checkbox-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: var(--core-grid-font-size);
+  color: var(--core-grid-filter-color);
+  text-align: left;
+}
+
+.filter-checkbox-item input,
+.filter-option-item input {
+  accent-color: var(--core-grid-accent);
+  margin: 0;
+}
+
+.filter-inline-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.filter-inline-actions button {
+  flex: 1;
+  border: 1px solid var(--core-grid-filter-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--core-grid-filter-color);
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+ .grid-body {
+  position: relative;
+  height: 480px;
+  overflow: hidden;
+}
+
+.grid-scroll {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  position: relative;
+}
+
+.grid-rows {
+  position: relative;
+  min-width: 100%;
+}
+
+.grid-root[data-auto-resize="false"] .grid-header-center,
+.grid-root[data-auto-resize="false"] .grid-scroll-inner {
+  width: max-content;
+}
+
+.grid-root[data-auto-resize="true"] .grid-header {
+  width: 100%;
+}
+
+.grid-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 32px;
+  border-bottom: 1px solid var(--core-grid-border-color);
+  background: var(--core-grid-row-bg);
+  position: relative;
+}
+.grid-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 32px;
+  border-bottom: 1px solid var(--core-grid-border-color);
+  background: var(--core-grid-row-bg);
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+}
+.grid-header .pinned-left,
+.grid-header .pinned-right {
+  position: sticky;
+  background: var(--core-grid-header-bg);
+  z-index: 6;
+}
+
+.grid-row .pinned-left,
+.grid-row .pinned-right {
+  position: sticky;
+  background-color: var(--core-grid-row-bg);
+  z-index: 5;
+}
+
+.grid-row:nth-child(even) .pinned-left,
+.grid-row:nth-child(even) .pinned-right {
+  background-color: var(--core-grid-row-alt-bg);
+}
+
+.grid-row.selected .pinned-left,
+.grid-row.selected .pinned-right {
+  background-color: var(--core-grid-row-selected-bg);
+}
+
+.grid-row.selected:hover .pinned-left,
+.grid-row.selected:hover .pinned-right {
+  background-color: var(--core-grid-row-selected-bg);
+}
+
+.grid-row .pinned-left,
+.grid-header .pinned-left {
+  left: 0;
+  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.25);
+}
+
+.grid-row .pinned-right,
+.grid-header .pinned-right {
+  right: 0;
+}
+
+.grid-row .pin-right-boundary,
+.grid-header .pin-right-boundary {
+  box-shadow: -2px 0 6px rgba(0, 0, 0, 0.25);
+}
+
+.grid-row:nth-child(even) {
+  background: var(--core-grid-row-alt-bg);
+}
+
+.grid-row.selected {
+  outline: 1px solid var(--core-grid-accent);
+  background: var(--core-grid-row-selected-bg);
+}
+
+.grid-row:hover {
+  background: var(--core-grid-row-hover-bg);
+}
+
+.grid-row:hover .pinned-left,
+.grid-row:hover .pinned-right {
+  background-color: var(--core-grid-row-hover-bg);
+}
+
+.grid-row.selected:hover {
+  background: var(--core-grid-row-selected-bg);
+}
+
+.selection-column,
+.selection-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.selection-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.grid-cell {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: var(--core-grid-font-size);
+  border-right: 1px solid var(--core-grid-border-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.grid-cell:last-child {
+  border-right: none;
+}
+
+.grid-cell.editing {
+  background: rgba(26, 209, 165, 0.15);
+}
+
+.grid-cell input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.grid-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  border-top: 1px solid var(--core-grid-border-color);
+  font-size: var(--core-grid-font-size);
+  gap: 12px;
+}
+
+.grid-pagination button {
+  background: transparent;
+  border: 1px solid var(--core-grid-border-color);
+  color: var(--core-grid-header-color);
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.grid-pagination select {
+  background: transparent;
+  border: 1px solid var(--core-grid-border-color);
+  color: var(--core-grid-header-color);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.diagnostics {
+  font-size: 11px;
+  color: #b0b9d0;
+  padding: 4px 12px;
+  border-top: 1px solid var(--core-grid-border-color);
+  background: rgba(255, 255, 255, 0.03);
+  max-height: 120px;
+  overflow: auto;
+}
+`;
+

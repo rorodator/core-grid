@@ -1,0 +1,106 @@
+export class SelectionController {
+  constructor({ configManager, dispatch }) {
+    this.configManager = configManager;
+    this.dispatch = dispatch;
+    this.selectedKeys = new Set();
+  }
+
+  selectRow(row, { additive = false } = {}) {
+    if (!row) return;
+    const key = this.#getRowKey(row);
+    if (key === undefined || key === null) return;
+    const { mode } = this.configManager.get().selection || {};
+    if (mode === 'single') {
+      this.selectedKeys = new Set([key]);
+      this.#emitChange();
+      return;
+    }
+    if (mode === 'multi') {
+      if (!additive) {
+        this.selectedKeys = new Set([key]);
+      } else if (this.selectedKeys.has(key)) {
+        this.selectedKeys.delete(key);
+      } else {
+        this.selectedKeys.add(key);
+      }
+      this.#emitChange();
+    }
+  }
+
+  isSelected(row) {
+    const key = this.#getRowKey(row);
+    return this.selectedKeys.has(key);
+  }
+
+  clear() {
+    this.selectedKeys.clear();
+    this.#emitChange();
+  }
+
+  selectAll(rows = []) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') return;
+    const nextKeys = rows
+      .map((row) => this.#getRowKey(row))
+      .filter((key) => key !== undefined && key !== null);
+    this.selectedKeys = new Set(nextKeys);
+    this.#emitChange();
+  }
+
+  setRowSelected(row, selected) {
+    if (!row) return;
+    const key = this.#getRowKey(row);
+    if (key === undefined || key === null) return;
+    const selection = this.configManager.get().selection || {};
+    const mode = selection.mode;
+    let changed = false;
+    if (selected) {
+      if (mode === 'single') {
+        if (this.selectedKeys.size !== 1 || !this.selectedKeys.has(key)) {
+          this.selectedKeys = new Set([key]);
+          changed = true;
+        }
+      } else {
+        if (!this.selectedKeys.has(key)) {
+          this.selectedKeys.add(key);
+          changed = true;
+        }
+      }
+    } else if (this.selectedKeys.has(key)) {
+      this.selectedKeys.delete(key);
+      changed = true;
+    }
+    if (changed) {
+      this.#emitChange();
+    }
+  }
+
+  getSelection() {
+    return Array.from(this.selectedKeys);
+  }
+
+  getSelectedKeys() {
+    return this.getSelection();
+  }
+
+  getKey(row) {
+    return this.#getRowKey(row);
+  }
+
+  #emitChange() {
+    this.dispatch('selection-changed', this.getSelection());
+  }
+
+  #getRowKey(row) {
+    if (row === null || row === undefined) return undefined;
+    const selection = this.configManager.get().selection || {};
+    if (typeof selection.keyGetter === 'function') {
+      return selection.keyGetter(row);
+    }
+    if (selection.primaryKey && row[selection.primaryKey] !== undefined) {
+      return row[selection.primaryKey];
+    }
+    return row.id ?? row.__originalIndex ?? JSON.stringify(row);
+  }
+}
+

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>MyGRID – Page de test basique</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        padding: 32px;
+        font-family: 'Inter', system-ui, sans-serif;
+        background: #05060a;
+        color: #f6f6f6;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+      .card {
+        background: #0f1118;
+        border: 1px solid #202331;
+        border-radius: 8px;
+        padding: 20px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 28px;
+      }
+      pre {
+        background: #05060a;
+        border: 1px solid #202331;
+        border-radius: 6px;
+        padding: 12px;
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="card">
+      <h1>MyGRID – Test rapide</h1>
+      <p>
+        Cette page charge le bundle généré dans <code>dist/core-grid.js</code>. Exécutez
+        <code>npm run build</code> avant d’ouvrir ce fichier pour garantir la présence du bundle.
+      </p>
+      <pre>&lt;core-grid id="quick-grid"&gt;&lt;/core-grid&gt;</pre>
+    </section>
+
+    <section class="card" style="max-width: 900px; overflow: hidden;">
+      <core-grid id="quick-grid"></core-grid>
+    </section>
+
+    <script type="module">
+      import './dist/core-grid.js';
+
+      const quickGrid = document.getElementById('quick-grid');
+
+      const generateRows = (size = 5000) => (
+        Array.from({ length: size }).map((_, index) => ({
+          symbol: `SYM${String(index + 1).padStart(5, '0')}`,
+          name: `Entreprise ${index + 1}`,
+          price: Number((Math.random() * 500).toFixed(2)),
+          change: Number(((Math.random() - 0.5) * 10).toFixed(2))
+        }))
+      );
+
+      quickGrid.setConfig({
+        columns: [
+          { field: 'symbol', headerName: 'Symbole', width: 110 },
+          { field: 'name', headerName: 'Nom', width: 220 },
+          {
+            field: 'price',
+            headerName: 'Prix',
+            formatter: ({ value }) => `€${Number(value).toFixed(2)}`
+          },
+          {
+            field: 'change',
+            headerName: 'Variation',
+            formatter: ({ value }) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
+          }
+        ],
+        data: generateRows(10000),
+        pagination: false,
+        selection: { mode: 'multi' },
+        labels: {
+          exportCSV: 'Exporter CSV',
+          exportXLS: 'Exporter XLS'
+        },
+        locale: 'en'
+      });
+    </script>
+  </body>
+</html>
+
