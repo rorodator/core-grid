@@ -1069,7 +1069,7 @@ export class CoreGridElement extends HTMLElement {
           cell.classList.add('pin-right-boundary');
         }
       }
-      this.#applyColumnSizing(cell, column);
+      this.#applyColumnSizing(cell, column, { isHeader: true });
 
       const label = document.createElement('span');
       label.className = 'label';
@@ -1343,27 +1343,16 @@ export class CoreGridElement extends HTMLElement {
       this.state.columnWidths = widths;
   }
 
-  #applyColumnSizing(element, column) {
+  #applyColumnSizing(element, column, { isHeader = false } = {}) {
     const autoResize = this.configManager.get().columnAutoResize !== false;
-    const isPinned = column.pinned === 'left' || column.pinned === 'right';
+    const defaultWidth = column.minWidth || 160;
     if (!autoResize) {
-      this.#setFixedWidth(element, column.width || 160);
+      this.#setFixedWidth(element, column.width || defaultWidth);
       return;
     }
-    if (column.width) {
-      this.#setFixedWidth(element, column.width);
-      return;
-    }
-    if (isPinned) {
-      const layoutWidth = this.state.columnWidths?.[column.field];
-      if (layoutWidth) {
-        this.#setFixedWidth(element, layoutWidth);
-        return;
-      }
-      this.#setFixedWidth(element, column.minWidth || 160);
-      return;
-    }
-        this.#setFlexibleWidth(element);
+    const layoutWidth = this.state.columnWidths?.[column.field];
+    const targetWidth = column.width || layoutWidth || defaultWidth;
+    this.#setFixedWidth(element, targetWidth);
   }
 
   #setFixedWidth(element, width) {
