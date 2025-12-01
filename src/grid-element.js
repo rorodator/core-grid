@@ -1216,10 +1216,18 @@ export class CoreGridElement extends HTMLElement {
     }
     const declaredData = Array.isArray(config.data) ? config.data.length : null;
     const paginationTotal = config.pagination?.totalRows;
-    const totalRows = paginationTotal ?? declaredData ?? this.dataController.getAllRows().length;
+    const dataModeControlled = config.dataMode === 'controlled';
+    const allRows = this.dataController.getAllRows?.() || [];
+    const managedTotalRows = allRows.length;
+    const totalRows = dataModeControlled
+      ? paginationTotal ?? declaredData ?? managedTotalRows
+      : managedTotalRows || declaredData || paginationTotal || 0;
     const displayRows = this.#getDisplayRows();
     const displayedRows = displayRows.length;
-    const filteredRows = this.dataController.getRows().length;
+    const managedFilteredRows = this.dataController.getRows().length;
+    const filteredRows = dataModeControlled && config.filterMode === 'controlled'
+      ? paginationTotal ?? managedFilteredRows
+      : managedFilteredRows;
     const filtered = filteredRows !== totalRows;
     const locale = this.configManager.get().locale || 'fr';
     const labels = this.configManager.get().labels || {};
