@@ -1037,6 +1037,9 @@ export class CoreGridElement extends HTMLElement {
 
   #renderHeader() {
     const { ordered, right } = this.#getColumnsByPin();
+    const autoLayout = this.#computeAutoColumnLayout(ordered);
+    this.state.columnWidths = autoLayout?.widths || null;
+    this.#applyAutoLayoutWidth(autoLayout?.totalWidth || 0);
     this.$.headerCenter.innerHTML = '';
     this.$.headerLeft.innerHTML = '';
     this.$.headerRight.innerHTML = '';
@@ -1352,6 +1355,11 @@ export class CoreGridElement extends HTMLElement {
       return;
     }
     if (isPinned) {
+      const layoutWidth = this.state.columnWidths?.[column.field];
+      if (layoutWidth) {
+        this.#setFixedWidth(element, layoutWidth);
+        return;
+      }
       this.#setFixedWidth(element, column.minWidth || 160);
       return;
     }
@@ -1364,6 +1372,54 @@ export class CoreGridElement extends HTMLElement {
     element.style.minWidth = `${width}px`;
     element.style.maxWidth = `${width}px`;
     element.style.flexBasis = `${width}px`;
+  }
+
+  #computeAutoColumnLayout(columns) {
+    if (this.configManager.get().columnAutoResize === false) {
+      return null;
+    }
+    const widths = {};
+    const flexibleFields = [];
+    const defaultWidth = this.configManager.get().defaultColumnWidth || 160;
+    let totalWidth = 0;
+    columns.forEach((column) => {
+      if (column.width) {
+        widths[column.field] = column.width;
+        totalWidth += column.width;
+        return;
+      }
+      const baseWidth = column.minWidth || defaultWidth;
+      widths[column.field] = baseWidth;
+      totalWidth += baseWidth;
+      if (!column.pinned) {
+        flexibleFields.push(column.field);
+      }
+    });
+    if (this.#shouldRenderSelectionColumn()) {
+      const selectionWidth = this.#getSelectionColumnWidth();
+      widths[SELECTION_FIELD] = selectionWidth;
+      totalWidth += selectionWidth;
+    }
+    const availableWidth = this.$?.scroll?.clientWidth || this.$?.root?.clientWidth || totalWidth;
+    if (flexibleFields.length && availableWidth > totalWidth) {
+      const extra = (availableWidth - totalWidth) / flexibleFields.length;
+      flexibleFields.forEach((field) => {
+        widths[field] += extra;
+      });
+      totalWidth = availableWidth;
+    }
+    return { widths, totalWidth };
+  }
+
+  #applyAutoLayoutWidth(totalWidth) {
+    if (!this.$) return;
+    const widthValue = totalWidth ? `${totalWidth}px` : '';
+    if (this.$.rows) {
+      this.$.rows.style.minWidth = widthValue;
+    }
+    if (this.$.headerCenter) {
+      this.$.headerCenter.style.minWidth = widthValue;
+    }
   }
 
   #setFlexibleWidth(element) {
