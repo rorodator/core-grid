@@ -18,6 +18,7 @@ export class ConfigManager {
     this.#recomputeLabels();
     this.#applyPaginationFlag(normalized.pagination);
     this.#applyColumnPinningFlag(normalized.columnPinning);
+    this.#applyGroupingConfig(normalized.grouping);
     this.#enforceColumnPinningConstraints();
     this.#syncDerived();
     this.#notify();
@@ -39,6 +40,7 @@ export class ConfigManager {
     this.#recomputeLabels();
     this.#applyPaginationFlag(normalized.pagination);
     this.#applyColumnPinningFlag(normalized.columnPinning);
+    this.#applyGroupingConfig(normalized.grouping);
     this.#enforceColumnPinningConstraints();
     this.#syncDerived();
     this.#notify(normalized);
@@ -98,10 +100,25 @@ export class ConfigManager {
       this.config.pagination.pageSize = this.config.pagination.pageSize || 50;
     } else {
       this.config.pagination.page = 1;
-      this.config.pagination.pageSize = data.length;
+      // Ne pas écraser le pageSize existant lorsque la pagination est désactivée
+      // (ex. désactivée temporairement par le grouping) afin de pouvoir le restaurer ensuite.
+      this.config.pagination.pageSize = this.config.pagination.pageSize || 50;
       this.config.pagination.totalRows = data.length;
     }
     this.config.selection = this.config.selection || { mode: 'single' };
+    const grouping = this.config.grouping || { enabled: false };
+    grouping.columns = Array.isArray(grouping.columns) ? grouping.columns.filter(Boolean) : [];
+    grouping.mode = grouping.mode === 'controlled' ? 'controlled' : 'managed';
+    grouping.collapseDefault = grouping.collapseDefault === 'collapsed' ? 'collapsed' : 'expanded';
+    grouping.aggregations = grouping.aggregations || {};
+    grouping.groupable = grouping.groupable !== false;
+    grouping.filterable = grouping.filterable !== false;
+    grouping.animated = grouping.animated !== false;
+    this.config.grouping = grouping;
+    if (grouping.enabled) {
+      this.config.columnPinning.enabled = false;
+      this.config.columnPinning.allowedPositions = 'none';
+    }
   }
 
   cloneConfig() {
@@ -150,6 +167,81 @@ export class ConfigManager {
       } else if (this.config.columnPinning.allowedPositions === 'none') {
         this.config.columnPinning.enabled = false;
       }
+    }
+  }
+
+  #applyGroupingConfig(groupingInput) {
+    if (!isPlainObject(groupingInput)) {
+      if (typeof groupingInput === 'boolean') {
+        this.config.grouping.enabled = groupingInput;
+        if (groupingInput) {
+          this.config.columnPinning.enabled = false;
+          this.config.columnPinning.allowedPositions = 'none';
+          this.config.pagination.enabled = false;
+        }
+      }
+      return;
+    }
+    const grouping = this.config.grouping || {};
+    if (typeof groupingInput.enabled !== 'undefined') {
+      grouping.enabled = groupingInput.enabled === true;
+    }
+    if (Array.isArray(groupingInput.columns)) {
+      grouping.columns = groupingInput.columns.filter(Boolean);
+    }
+    if (typeof groupingInput.mode === 'string') {
+      grouping.mode = groupingInput.mode === 'controlled' ? 'controlled' : 'managed';
+    }
+    if (typeof groupingInput.collapseDefault === 'string') {
+      grouping.collapseDefault = groupingInput.collapseDefault === 'collapsed' ? 'collapsed' : 'expanded';
+    }
+    if (isPlainObject(groupingInput.aggregations)) {
+      grouping.aggregations = { ...grouping.aggregations, ...groupingInput.aggregations };
+    }
+    if (typeof groupingInput.groupable !== 'undefined') {
+      grouping.groupable = groupingInput.groupable !== false;
+    }
+    if (typeof groupingInput.filterable !== 'undefined') {
+      grouping.filterable = groupingInput.filterable !== false;
+    }
+    if (typeof groupingInput.animated !== 'undefined') {
+      grouping.animated = groupingInput.animated !== false;
+    }
+    if (typeof groupingInput.showGrandTotal !== 'undefined') {
+      grouping.showGrandTotal = groupingInput.showGrandTotal === true;
+    }
+    if (typeof groupingInput.totalLabel === 'string') {
+      grouping.totalLabel = groupingInput.totalLabel;
+    }
+    if (typeof groupingInput.persistent !== 'undefined') {
+      grouping.persistent = groupingInput.persistent === true;
+    }
+    if (Array.isArray(groupingInput.expandedKeys)) {
+      grouping.expandedKeys = groupingInput.expandedKeys.filter(Boolean);
+    }
+    if (typeof groupingInput.filterText === 'string') {
+      grouping.filterText = groupingInput.filterText;
+    }
+    this.config.grouping = grouping;
+    if (grouping.enabled) {
+      this.config.columnPinning.enabled = false;
+      this.config.columnPinning.allowedPositions = 'none';
+      this.config.pagination.enabled = false;
+      const columns = this.config.columns || [];
+      grouping.columns.forEach((field) => {
+        const column = columns.find((col) => col.field === field);
+        if (column) {
+          column.enableColumnDrag = false;
+          column.enablePinning = false;
+        }
+      });
+    } else {
+      const columns = this.config.columns || [];
+      columns.forEach((column) => {
+        if (column.groupable === false) return;
+        column.enableColumnDrag = true;
+        column.enablePinning = true;
+      });
     }
   }
 

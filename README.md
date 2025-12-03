@@ -38,6 +38,7 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 
 - `demo/index.html` : démo complète client/server. Lancez `npm run dev` (qui écrit aussi dans `dist/`) ou `npm run build` avant d’ouvrir le fichier directement.
 - `index.html` : page minimale. Nécessite également la présence du bundle dans `dist/` (via `npm run build`).
+- `demo/grouping.html` : démo dédiée au regroupement multi-niveaux et aux agrégations.
 
 ## Modes supportés
 
@@ -78,6 +79,14 @@ grid.setConfig({
 - Un indicateur optionnel (`diagnostics.visible`) s’affiche sous la table : par défaut il indique le nombre de lignes disponibles vs filtrées et peut être personnalisé via `diagnostics.formatter({ displayedRows, totalRows, pagination, filteredRows, filtered })`.
 - Une toolbar intégrée peut être activée via `toolbar.visible: true` (boutons CSV/XLS alignés à droite) et contrôlée à chaud via `grid.showToolbar()` / `grid.hideToolbar()`.
 - Les boutons CSV/XLS proposent automatiquement un menu lorsqu’il existe plusieurs portées possibles : dataset complet, page courante, lignes sélectionnées, sélection sur la page. L’API `grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection' | 'selection-page' })` expose les mêmes options.
+
+## Grouping (expérimental)
+
+- `grouping.enabled`, `grouping.columns`, `grouping.mode (managed|controlled)`, `collapseDefault` et agrégations (`sum`, `avg`, `min`, `max`).
+- Incompatible avec le pinning et la pagination client (celle-ci est masquée automatiquement).
+- API : `grid.expandAllGroups()`, `grid.collapseAllGroups()`, configuration dynamique via `grid.updateConfig({ grouping: { ... } })`.
+- Les lignes de groupe affichent un gutter (caret + indentation) et peuvent exposer des agrégations pour les colonnes numériques.
+- Démo : `demo/grouping.html`.
 
 ## Largeurs de colonnes
 

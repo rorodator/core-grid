@@ -26,6 +26,10 @@ template.innerHTML = `
         <span class="rows-info"></span>
       </div>
     </div>
+    <div class="grid-group-panel" hidden>
+      <input type="search" class="group-panel-filter" aria-label="Filtrer les groupes" />
+      <div class="group-panel-dropzone" aria-live="polite"></div>
+    </div>
     <div class="grid-header">
       <div class="grid-header-left"></div>
       <div class="grid-header-scroll">
@@ -96,7 +100,9 @@ export class CoreGridElement extends HTMLElement {
       lastPaginationInference: null,
       lastPaginationPayload: null,
       activeExportMenu: null,
-      verticalScrollbarWidth: 0
+      verticalScrollbarWidth: 0,
+      groupExpansion: new Map(),
+      groupSignature: null
     };
     this.columnDragLocked = false;
     this.handleWindowResize = () => {
@@ -107,6 +113,7 @@ export class CoreGridElement extends HTMLElement {
 
     this.#cacheElements();
     this.#bindToolbar();
+    this.#bindGroupPanel();
     this.#bindScroll();
     this.#bindOutsideClick();
     this.#applyTheme(this.configManager.get().theme);
@@ -152,7 +159,25 @@ export class CoreGridElement extends HTMLElement {
   }
 
   updateConfig(partial = {}) {
+    const prevGroupingSignature = this.#getGroupingSignature();
     this.configManager.update(partial);
+    const nextGroupingSignature = this.#getGroupingSignature();
+    const groupingChanged = prevGroupingSignature !== nextGroupingSignature;
+    const config = this.configManager.get();
+    const hasGroupingUpdate = Object.prototype.hasOwnProperty.call(partial, 'grouping');
+    const needsDataSync = groupingChanged || hasGroupingUpdate || Array.isArray(partial.data);
+    if (needsDataSync) {
+      const sourceRows = Array.isArray(config.data) && config.data.length
+        ? config.data
+        : this.dataController.getAllRows();
+      if (Array.isArray(sourceRows)) {
+        this.dataController.setRows(sourceRows, { controlled: config.dataMode === 'controlled' });
+      }
+    }
+    if (groupingChanged) {
+      this.state.groupExpansion = new Map();
+      this.#emit('grouping-change', { columns: this.#getGroupingOrder(), enabled: this.#isGroupingEnabled() });
+    }
     if (partial.theme) {
       this.#applyTheme(partial.theme);
     }
@@ -339,6 +364,56 @@ export class CoreGridElement extends HTMLElement {
     this.setData(merged);
   }
 
+  enableGroupingDragDrop() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, groupable: true } });
+  }
+
+  disableGroupingDragDrop() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, groupable: false } });
+  }
+
+  setGroupingColumns(columns = []) {
+    const normalizedColumns = Array.isArray(columns) ? columns.filter(Boolean) : [];
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({
+      grouping: {
+        ...grouping,
+        enabled: normalizedColumns.length > 0,
+        columns: normalizedColumns
+      }
+    });
+  }
+
+  removeGroupingColumn(field) {
+    if (!field) return;
+    const currentOrder = this.#getGroupingOrder();
+    const nextOrder = currentOrder.filter((col) => col !== field);
+    this.setGroupingColumns(nextOrder);
+  }
+
+  enableGroupFilter() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, filterable: true } });
+  }
+
+  disableGroupFilter() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, filterable: false } });
+  }
+
+  setGroupingFilter(text = '') {
+    const grouping = this.configManager.get().grouping || {};
+    const filterText = typeof text === 'string' ? text : String(text ?? '');
+    this.updateConfig({
+      grouping: {
+        ...grouping,
+        filterText
+      }
+    });
+  }
+
   registerRenderer(kind, type, renderer) {
     if (kind === 'filter') {
       this.filterRegistry.register(type, renderer);
@@ -416,6 +491,9 @@ export class CoreGridElement extends HTMLElement {
       root: this.shadowRoot.querySelector('.grid-root'),
       toolbar: this.shadowRoot.querySelector('.grid-toolbar'),
       rowsInfo: this.shadowRoot.querySelector('.rows-info'),
+      groupPanel: this.shadowRoot.querySelector('.grid-group-panel'),
+      groupPanelDropzone: this.shadowRoot.querySelector('.group-panel-dropzone'),
+      groupPanelFilter: this.shadowRoot.querySelector('.group-panel-filter'),
       header,
       headerScroll,
       headerCenter,
@@ -444,6 +522,40 @@ export class CoreGridElement extends HTMLElement {
         this.#handleExportRequest('xls', button);
       }
     });
+  }
+
+  #bindGroupPanel() {
+    if (!this.$?.groupPanelDropzone) return;
+    const dropzone = this.$.groupPanelDropzone;
+    dropzone.addEventListener('dragover', (event) => {
+      // Toujours empêcher le comportement par défaut sur dragover pour autoriser le drop (Safari/Firefox)
+      const grouping = this.configManager.get().grouping || {};
+      if (grouping.groupable === false) return;
+      event.preventDefault();
+      dropzone.classList.add('drag-over');
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'copy';
+      }
+    });
+    dropzone.addEventListener('dragleave', (event) => {
+      if (!event.currentTarget?.contains(event.relatedTarget)) {
+        dropzone.classList.remove('drag-over');
+      }
+    });
+    dropzone.addEventListener('drop', (event) => {
+      const grouping = this.configManager.get().grouping || {};
+      event.preventDefault();
+      dropzone.classList.remove('drag-over');
+      if (grouping.groupable === false) return;
+      this.#handleGroupPanelDrop(event);
+    });
+    if (this.$?.groupPanelFilter) {
+      this.$.groupPanelFilter.addEventListener('input', (event) => {
+        const grouping = this.configManager.get().grouping || {};
+        if (grouping.filterable === false) return;
+        this.setGroupingFilter(event.target.value);
+      });
+    }
   }
 
   #handleExportRequest(type, anchor) {
@@ -1006,6 +1118,7 @@ export class CoreGridElement extends HTMLElement {
     const autoResize = this.configManager.get().columnAutoResize !== false;
     this.$.root.dataset.autoResize = autoResize ? 'true' : 'false';
     this.#renderToolbar();
+    this.#renderGroupPanel();
     this.#renderHeader();
     if (this.$?.header) {
       const headerHeight = this.$.header.offsetHeight;
@@ -1035,7 +1148,108 @@ export class CoreGridElement extends HTMLElement {
     rowsInfo.textContent = '';
   }
 
+  #renderGroupPanel() {
+    const panel = this.$?.groupPanel;
+    const dropzone = this.$?.groupPanelDropzone;
+    const filterInput = this.$?.groupPanelFilter;
+    if (!panel || !dropzone) return;
+    const grouping = this.configManager.get().grouping || {};
+    const labels = this.configManager.get().labels?.grouping || {};
+    const placeholder = labels.panelPlaceholder || 'Glissez une colonne ici pour grouper';
+    const filterPlaceholder = labels.filterPlaceholder || 'Filtrer les groupes…';
+    const removeChipLabel = labels.removeChip || 'Retirer';
+    const columns = this.#getGroupingOrder();
+    const canGroup = grouping.groupable !== false;
+    const canFilter = grouping.filterable !== false;
+    // Si le grouping est désactivé, on masque intégralement le panneau
+    if (!this.#isGroupingEnabled()) {
+      panel.hidden = true;
+      panel.style.display = 'none';
+      return;
+    }
+    // Si grouping actif mais à la fois filtre et DnD désactivés, masquer totalement
+    if (!canFilter && !canGroup) {
+      panel.hidden = true;
+      panel.style.display = 'none';
+      return;
+    }
+    panel.hidden = (!canGroup && !columns.length && !canFilter);
+    panel.style.display = panel.hidden ? 'none' : '';
+    dropzone.innerHTML = '';
+    dropzone.classList.toggle('has-groups', Boolean(columns.length));
+    // Masque totalement la dropzone si le DnD/panneau est désactivé
+    if (!canGroup) {
+      dropzone.hidden = true;
+      dropzone.style.display = 'none';
+      dropzone.style.border = 'none';
+      dropzone.style.padding = '0';
+      dropzone.style.minHeight = '0';
+      dropzone.style.margin = '0';
+    } else {
+      dropzone.hidden = false;
+      dropzone.style.display = '';
+      dropzone.style.border = '';
+      dropzone.style.padding = '';
+      dropzone.style.minHeight = '';
+      dropzone.style.margin = '';
+    }
+    if (filterInput) {
+      filterInput.placeholder = filterPlaceholder;
+      filterInput.value = grouping.filterText || '';
+      filterInput.disabled = !this.#isGroupingEnabled() || grouping.filterable === false;
+      filterInput.hidden = grouping.filterable === false;
+    }
+    // Si on ne peut pas grouper, on n'affiche ni placeholder ni chips
+    if (!canGroup) {
+      return;
+    }
+    if (!columns.length) {
+      const placeholderEl = document.createElement('span');
+      placeholderEl.className = 'group-panel-placeholder';
+      placeholderEl.textContent = placeholder;
+      dropzone.appendChild(placeholderEl);
+      return;
+    }
+    const allColumns = this.configManager.getColumns();
+    columns.forEach((field, index) => {
+      const column = allColumns.find((col) => col.field === field);
+      const chip = document.createElement('div');
+      chip.className = 'group-panel-chip';
+      chip.dataset.field = field;
+      chip.draggable = true;
+      const label = document.createElement('span');
+      label.className = 'chip-label';
+      label.textContent = `${index + 1}. ${column?.headerName || field}`;
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'chip-remove';
+      removeBtn.setAttribute('aria-label', `${removeChipLabel} ${column?.headerName || field}`);
+      removeBtn.textContent = '×';
+      removeBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.removeGroupingColumn(field);
+      });
+      chip.addEventListener('dragstart', (event) => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', field);
+        event.dataTransfer.setData('core-grid-origin', 'group-chip');
+        chip.classList.add('dragging');
+      });
+      chip.addEventListener('dragend', () => {
+        chip.classList.remove('dragging');
+      });
+      chip.addEventListener('dragover', (event) => event.preventDefault());
+      chip.addEventListener('drop', (event) => {
+        event.preventDefault();
+        this.#handleGroupPanelDrop(event);
+      });
+      chip.append(label, removeBtn);
+      dropzone.appendChild(chip);
+    });
+  }
+
   #renderHeader() {
+    this.#syncGroupingState();
     const { ordered, right } = this.#getColumnsByPin();
     const autoLayout = this.#computeAutoColumnLayout(ordered);
     this.state.columnWidths = autoLayout?.widths || null;
@@ -1055,10 +1269,21 @@ export class CoreGridElement extends HTMLElement {
       this.$.headerLeft.appendChild(selectionHeaderCell);
     }
     const currentSort = this.dataController.sortModel || [];
+    const groupingOrder = this.#isGroupingEnabled() ? new Set(this.#getGroupingOrder()) : null;
+    const orderedFields = ordered.map((column) => column.field);
+    if (
+      !this.state.columnOrder.length ||
+      this.state.columnOrder.length !== orderedFields.length ||
+      orderedFields.some((field) => !this.state.columnOrder.includes(field))
+    ) {
+      this.state.columnOrder = orderedFields.slice();
+    }
     ordered.forEach((column, index) => {
       const cell = document.createElement('div');
       cell.className = 'grid-header-cell';
-      cell.draggable = true;
+      const isGroupedColumn = groupingOrder?.has(column.field);
+      const canDrag = column.enableColumnDrag !== false && (!this.#isGroupingEnabled() || !isGroupedColumn);
+      cell.draggable = canDrag;
       cell.dataset.field = column.field;
       cell.dataset.pinned = column.pinned || '';
       if (column.pinned === 'left') {
@@ -1115,7 +1340,12 @@ export class CoreGridElement extends HTMLElement {
         }
         this.#handleSort(column);
       });
-      this.#bindColumnDrag(cell);
+      if (cell.draggable) {
+        this.#bindColumnDrag(cell);
+        cell.classList.remove('drag-disabled');
+      } else {
+        cell.classList.add('drag-disabled');
+      }
       this.#bindResizeHandle(cell, column);
       if (column.pinned === 'left') {
         this.$.headerLeft.appendChild(cell);
@@ -1162,6 +1392,11 @@ export class CoreGridElement extends HTMLElement {
   #renderPagination() {
     const config = this.configManager.get();
     const { labels } = config;
+    if (this.#isGroupingEnabled()) {
+      this.$.pagination.style.display = 'none';
+      this.$.pagination.innerHTML = '';
+      return;
+    }
     const stats = this.paginationController.getStats();
     if (stats.enabled === false) {
       this.$.pagination.style.display = 'none';
@@ -1427,6 +1662,127 @@ export class CoreGridElement extends HTMLElement {
       element.style.flexBasis = '';
   }
 
+  #isGroupingEnabled() {
+    const grouping = this.configManager.get().grouping || {};
+    return grouping.enabled && Array.isArray(grouping.columns) && grouping.columns.length > 0;
+  }
+
+  #syncGroupingState() {
+    if (!this.#isGroupingEnabled()) {
+      this.state.groupSignature = null;
+      this.state.groupExpansion = new Map();
+      return;
+    }
+    const grouping = this.configManager.get().grouping;
+    const signature = grouping.columns.join('|');
+    if (signature !== this.state.groupSignature) {
+      this.state.groupSignature = signature;
+      this.state.groupExpansion = new Map();
+    }
+  }
+
+  #isGroupExpanded(key) {
+    if (this.state.groupExpansion.has(key)) {
+      return this.state.groupExpansion.get(key);
+    }
+    const grouping = this.configManager.get().grouping || {};
+    return grouping.collapseDefault !== 'collapsed';
+  }
+
+  #toggleGroupNode(node, expanded) {
+    const next = typeof expanded === 'boolean' ? expanded : !this.#isGroupExpanded(node.key);
+    this.state.groupExpansion.set(node.key, next);
+    this.#emit(next ? 'group-open' : 'group-close', {
+      key: node.key,
+      field: node.field,
+      value: node.value
+    });
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  #toggleGroupNodeAnimated(node, expanded) {
+    const grouping = this.configManager.get().grouping || {};
+    if (grouping.animated === false) {
+      this.#toggleGroupNode(node, expanded);
+      return;
+    }
+    const wantExpand = typeof expanded === 'boolean' ? expanded : !this.#isGroupExpanded(node.key);
+    if (wantExpand) {
+      this.#toggleGroupNode(node, true);
+      requestAnimationFrame(() => {
+        const rows = this.#collectFollowingRowsForGroup(node);
+        rows.forEach((el) => {
+          el.classList.add('row-fade-in');
+          setTimeout(() => el.classList.remove('row-fade-in'), 260);
+        });
+      });
+      return;
+    }
+    const rows = this.#collectFollowingRowsForGroup(node);
+    if (!rows.length) {
+      this.#toggleGroupNode(node, false);
+      return;
+    }
+    rows.forEach((el) => el.classList.add('row-fade-out'));
+    setTimeout(() => {
+      rows.forEach((el) => el.classList.remove('row-fade-out'));
+      this.#toggleGroupNode(node, false);
+    }, 220);
+  }
+
+  #collectFollowingRowsForGroup(node) {
+    const container = this.$?.virtual;
+    if (!container) return [];
+    const selector = `.group-row[data-group-key="${CSS && CSS.escape ? CSS.escape(node.key) : node.key}"]`;
+    const start = container.querySelector(selector);
+    if (!start) return [];
+    const collected = [];
+    const baseLevel = node.level ?? 0;
+    const parseLevel = (el) => {
+      const m = (el.className || '').match(/level-(\\d+)/);
+      return m ? parseInt(m[1], 10) : -1;
+    };
+    let el = start.nextElementSibling;
+    while (el) {
+      const isGroup = el.classList.contains('group-row');
+      if (isGroup) {
+        const level = parseLevel(el);
+        if (level <= baseLevel) break;
+      }
+      collected.push(el);
+      el = el.nextElementSibling;
+    }
+    return collected;
+  }
+
+  expandAllGroups() {
+    this.#setAllGroupExpansion(true);
+  }
+
+  collapseAllGroups() {
+    this.#setAllGroupExpansion(false);
+  }
+
+  #setAllGroupExpansion(expanded) {
+    if (!this.#isGroupingEnabled()) return;
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree)) return;
+    const map = new Map();
+    const collect = (nodes) => {
+      nodes.forEach((node) => {
+        if (node.__group) {
+          map.set(node.key, expanded);
+          collect(node.children || []);
+        }
+      });
+    };
+    collect(tree);
+    this.state.groupExpansion = map;
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
   #paintRows() {
     const { startIndex, endIndex } = this.state.virtualRange;
     const displayRows = this.#getDisplayRows();
@@ -1443,6 +1799,13 @@ export class CoreGridElement extends HTMLElement {
   }
 
   #renderRow(row, rowIndex) {
+    if (row && row.__group) {
+      return this.#renderGroupRow(row.node);
+    }
+    return this.#renderDataRow(row, rowIndex);
+  }
+
+  #renderDataRow(row, rowIndex) {
     const rowEl = document.createElement('div');
     rowEl.className = 'grid-row';
     rowEl.style.height = `${this.configManager.get().rowHeight}px`;
@@ -1457,28 +1820,20 @@ export class CoreGridElement extends HTMLElement {
       rowEl.appendChild(this.#renderSelectionCell(row));
     }
     const columns = this.#getOrderedColumns();
+    const firstGroupField = this.#getGroupingOrder()[0];
     const rightBoundary = this.state.pinBoundaries?.right;
     columns.forEach((column) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell';
-      cell.dataset.pinned = column.pinned || '';
-      if (column.pinned === 'left') {
-        cell.classList.add('pinned-left');
-        cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
-        cell.style.right = '';
-      } else if (column.pinned === 'right') {
-        cell.classList.add('pinned-right');
-        cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
-        cell.style.left = '';
-        if (column.field === rightBoundary) {
-          cell.classList.add('pin-right-boundary');
-        }
-      } else {
-        cell.classList.remove('pinned-left', 'pinned-right');
-        cell.style.left = '';
-        cell.style.right = '';
-      }
+      this.#decoratePinnedCell(cell, column, rightBoundary);
       this.#applyColumnSizing(cell, column);
+      if (this.#isGroupingEnabled() && firstGroupField && column.field === firstGroupField) {
+        const level = row?.__groupLevel || 0;
+        cell.style.paddingLeft = `${level * 16}px`;
+        if (level > 0) {
+          cell.classList.add('group-indent');
+        }
+      }
       const value = row[column.field];
       const editing = this.state.editing && this.state.editing.rowIndex === rowIndex && this.state.editing.field === column.field;
       if (editing) {
@@ -1512,6 +1867,81 @@ export class CoreGridElement extends HTMLElement {
       rowEl.appendChild(cell);
     });
     return rowEl;
+  }
+
+  #renderGroupRow(node) {
+    const rowEl = document.createElement('div');
+    rowEl.className = `grid-row group-row level-${node.level}`;
+    rowEl.style.height = `${this.configManager.get().rowHeight}px`;
+    rowEl.dataset.groupKey = node.key;
+    const expanded = this.#isGroupExpanded(node.key);
+    rowEl.addEventListener('click', (event) => {
+      if (event.target.closest('.group-caret')) {
+        return;
+      }
+      this.#toggleGroupNodeAnimated(node, !expanded);
+    });
+    const columns = this.#getOrderedColumns();
+    const rightBoundary = this.state.pinBoundaries?.right;
+    columns.forEach((column, index) => {
+      const cell = document.createElement('div');
+      cell.className = 'grid-cell group-cell';
+      this.#decoratePinnedCell(cell, column, rightBoundary);
+      this.#applyColumnSizing(cell, column);
+      if (column.field === node.field) {
+        cell.classList.add('group-label-cell');
+        cell.style.paddingLeft = `${node.level * 16}px`;
+        const caret = this.#renderGroupCaret(node, expanded);
+        cell.appendChild(caret);
+        const label = document.createElement('span');
+        label.className = 'group-label';
+        label.textContent = `${node.label}: ${node.value} (${node.count})`;
+        cell.appendChild(label);
+      } else if (node.aggregates && typeof node.aggregates[column.field] !== 'undefined' && node.aggregates[column.field] !== null) {
+        const aggregateValue = node.aggregates[column.field];
+        const formatted = typeof column.formatter === 'function'
+          ? column.formatter({ value: aggregateValue, row: null, column, rowIndex: null })
+          : aggregateValue;
+        cell.textContent = formatted ?? '';
+      } else {
+        cell.textContent = '';
+      }
+      rowEl.appendChild(cell);
+    });
+    return rowEl;
+  }
+
+  #renderGroupCaret(node, expanded) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'group-caret';
+    button.setAttribute('aria-label', expanded ? 'Réduire le groupe' : 'Développer le groupe');
+    button.innerHTML = expanded ? '▾' : '▸';
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.#toggleGroupNodeAnimated(node, !expanded);
+    });
+    return button;
+  }
+
+  #decoratePinnedCell(cell, column, rightBoundary) {
+    cell.dataset.pinned = column.pinned || '';
+    if (column.pinned === 'left') {
+      cell.classList.add('pinned-left');
+      cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
+      cell.style.right = '';
+    } else if (column.pinned === 'right') {
+      cell.classList.add('pinned-right');
+      cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
+      cell.style.left = '';
+      if (column.field === rightBoundary) {
+        cell.classList.add('pin-right-boundary');
+      }
+    } else {
+      cell.classList.remove('pinned-left', 'pinned-right');
+      cell.style.left = '';
+      cell.style.right = '';
+    }
   }
 
   #renderSelectionCell(row) {
@@ -1581,19 +2011,31 @@ export class CoreGridElement extends HTMLElement {
   #getOrderedColumns() {
     const columns = this.configManager.getColumns();
     const order = this.state.columnOrder;
-    if (!order.length) {
-      return columns;
+    let ordered = order.length
+      ? order.map((field) => columns.find((column) => column.field === field)).filter(Boolean)
+      : columns.slice();
+    if (this.#isGroupingEnabled()) {
+      const groupingOrder = this.#getGroupingOrder();
+      const seen = new Set();
+      const grouped = [];
+      groupingOrder.forEach((field) => {
+        const column = ordered.find((col) => col.field === field);
+        if (column && !seen.has(field)) {
+          grouped.push(column);
+          seen.add(field);
+        }
+      });
+      ordered = [...grouped, ...ordered.filter((column) => !seen.has(column.field))];
     }
-    const map = new Map(columns.map((column) => [column.field, column]));
-    return order.map((field) => map.get(field)).filter(Boolean);
+    return ordered;
   }
 
   #getColumnsByPin() {
-    const columns = this.configManager.getColumns();
+    const orderedColumns = this.#getOrderedColumns();
     const left = [];
     const right = [];
     const center = [];
-    columns.forEach((column) => {
+    orderedColumns.forEach((column) => {
       if (column.pinned === 'left') {
         left.push(column);
         return;
@@ -1612,7 +2054,79 @@ export class CoreGridElement extends HTMLElement {
     };
   }
 
+  #getGroupingOrder() {
+    const grouping = this.configManager.get().grouping || {};
+    return Array.isArray(grouping.columns) ? grouping.columns.filter(Boolean) : [];
+  }
+
+  #getGroupingSignature() {
+    const grouping = this.configManager.get().grouping || {};
+    if (!grouping.enabled || !Array.isArray(grouping.columns) || !grouping.columns.length) {
+      return 'disabled';
+    }
+    return grouping.columns.join('|');
+  }
+
+  #handleGroupPanelDrop(event) {
+    const field = event.dataTransfer?.getData('text/plain');
+    if (!field || !this.#isColumnGroupable(field)) {
+      return;
+    }
+    const targetChip = event.target.closest ? event.target.closest('.group-panel-chip') : null;
+    if (targetChip && targetChip.dataset.field === field) {
+      return;
+    }
+    const current = this.#getGroupingOrder();
+    const reduced = current.filter((col) => col !== field);
+    if (targetChip) {
+      const targetField = targetChip.dataset.field;
+      const targetIndex = reduced.indexOf(targetField);
+      if (targetIndex === -1) {
+        this.setGroupingColumns([...reduced, field]);
+        return;
+      }
+      reduced.splice(targetIndex, 0, field);
+      this.setGroupingColumns(reduced);
+      return;
+    }
+    this.setGroupingColumns([...reduced, field]);
+  }
+
+  #isColumnGroupable(field) {
+    if (!field) return false;
+    const column = this.configManager.getColumns().find((col) => col.field === field);
+    if (!column) return false;
+    return column.groupable !== false;
+  }
+
+  #getGroupedDisplayRows() {
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree) || !tree.length) {
+      return this.dataController.getRows();
+    }
+    const rows = [];
+    const traverse = (nodes) => {
+      nodes.forEach((node) => {
+        if (node.__group) {
+          rows.push({ __group: true, node });
+          if (this.#isGroupExpanded(node.key)) {
+            traverse(node.children || []);
+          }
+        } else if (node.__leaf) {
+          const dataRow = node.row;
+          dataRow.__groupLevel = node.level || 0;
+          rows.push(dataRow);
+        }
+      });
+    };
+    traverse(tree);
+    return rows;
+  }
+
   #getDisplayRows() {
+    if (this.#isGroupingEnabled()) {
+      return this.#getGroupedDisplayRows();
+    }
     if (this.configManager.get().pagination?.enabled === false) {
       return this.dataController.getRows();
     }
@@ -1661,6 +2175,9 @@ export class CoreGridElement extends HTMLElement {
         event.preventDefault();
         return;
       }
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'copyMove';
+      }
       event.dataTransfer.setData('text/plain', cell.dataset.field);
       cell.classList.add('dragging');
     });
@@ -1685,6 +2202,7 @@ export class CoreGridElement extends HTMLElement {
     if (fromIndex === -1 || toIndex === -1) return;
     order.splice(fromIndex, 1);
     order.splice(toIndex, 0, sourceField);
+    this.state.columnOrder = order.slice();
     const columns = this.configManager.getColumns().map((column) => ({ ...column }));
     const sourceColumn = columns.find((column) => column.field === sourceField);
     const targetColumn = columns.find((column) => column.field === targetField);

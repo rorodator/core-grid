@@ -31,6 +31,11 @@ export const defaultLabelsByLocale = {
       search: 'Rechercher…',
       selectAll: 'Tout sélectionner',
       clearAll: 'Tout effacer'
+    },
+    grouping: {
+      panelPlaceholder: 'Glissez une colonne ici pour grouper',
+      filterPlaceholder: 'Filtrer les groupes…',
+      removeChip: 'Retirer'
     }
   },
   en: {
@@ -65,6 +70,11 @@ export const defaultLabelsByLocale = {
       search: 'Search…',
       selectAll: 'Select all',
       clearAll: 'Clear all'
+    },
+    grouping: {
+      panelPlaceholder: 'Drag columns here to group',
+      filterPlaceholder: 'Filter groups…',
+      removeChip: 'Remove'
     }
   }
 };
@@ -101,6 +111,21 @@ const defaultConfig = {
     totalRows: 0,
     enabled: true
   },
+  grouping: {
+    enabled: false,
+    columns: [],
+    mode: 'managed',
+    collapseDefault: 'expanded',
+    aggregations: {},
+    groupable: true,
+    filterable: true,
+    animated: true,
+    showGrandTotal: false,
+    totalLabel: 'Total',
+    persistent: false,
+    expandedKeys: [],
+    filterText: ''
+  },
   rowHeight: 36,
   bufferSize: 5,
   filterTrigger: 'blur',
@@ -109,6 +134,7 @@ const defaultConfig = {
   locale: 'fr',
   labels: defaultLabelsByLocale.fr,
   columnAutoResize: true,
+  defaultColumnWidth: 160,
   debug: false
 };
 
