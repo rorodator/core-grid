@@ -646,7 +646,9 @@ export class CoreGridElement extends HTMLElement {
 
   #handleExportRequest(type, anchor) {
     const options = this.#getExportMenuOptions();
-    if (options.length <= 1) {
+    const paginationEnabled = this.configManager.get().pagination?.enabled !== false;
+    const forceMenu = paginationEnabled || this.#isGroupingEnabled();
+    if (!forceMenu && options.length <= 1) {
       this.export({ type, scope: options[0].scope });
       return;
     }
@@ -770,6 +772,10 @@ export class CoreGridElement extends HTMLElement {
           return;
         }
         this.#closeExportMenu();
+      }
+      if (this.state.activeSelectionMenu?.element) {
+        if (path.includes(this.state.activeSelectionMenu.element)) return;
+        this.#closeSelectionMenu();
       }
     };
     this.shadowRoot.addEventListener('mousedown', this.outsideClickHandler);
@@ -1463,13 +1469,10 @@ export class CoreGridElement extends HTMLElement {
       const selectedCount = this.selectionController.getSelection().length;
       checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
       checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
-      checkbox.addEventListener('click', (event) => event.stopPropagation());
-      checkbox.addEventListener('change', () => {
-        if (checkbox.checked) {
-          this.selectionController.selectAll(rows);
-        } else {
-          this.selectionController.clear();
-        }
+      // Le header checkbox ouvre désormais un menu d'actions de sélection (all / page)
+      checkbox.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.#toggleSelectionMenu(cell);
       });
       cell.appendChild(checkbox);
     }
@@ -1480,6 +1483,66 @@ export class CoreGridElement extends HTMLElement {
     cell.style.maxWidth = `${width}px`;
     cell.style.flexBasis = `${width}px`;
     return cell;
+  }
+ 
+  #toggleSelectionMenu(anchor) {
+    if (this.state.activeSelectionMenu?.element) {
+      this.#closeSelectionMenu();
+      return;
+    }
+    const menu = document.createElement('div');
+    // Réutilise le style de popover de pin
+    menu.className = 'pin-popover';
+    const addBtn = (label, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handler();
+        this.#closeSelectionMenu();
+      });
+      menu.appendChild(button);
+    };
+    const labels = this.configManager.get().labels || {};
+    const pageRows = this.#getDisplayRows();
+    const allRows = this.dataController.getAllRows?.() || this.dataController.getRows();
+    addBtn('Select all rows', () => this.selectionController.selectAll(allRows));
+    addBtn('Unselect all rows', () => this.selectionController.clear());
+    addBtn('Select current page', () => this.selectionController.setRowsSelected(pageRows, true));
+    addBtn('Unselect current page', () => this.selectionController.setRowsSelected(pageRows, false));
+    menu.addEventListener('mousedown', (e) => e.stopPropagation());
+    menu.addEventListener('click', (e) => e.stopPropagation());
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.#closeSelectionMenu();
+      }
+    });
+    this.$.popovers.appendChild(menu);
+    this.state.activeSelectionMenu = { element: menu, anchor };
+    this.#repositionSelectionMenu();
+  }
+
+  #repositionSelectionMenu() {
+    const menuState = this.state.activeSelectionMenu;
+    if (!menuState?.element || !menuState.anchor) return;
+    const rootRect = this.$.root.getBoundingClientRect();
+    const anchorRect = menuState.anchor.getBoundingClientRect();
+    const left = Math.max(0, Math.min(
+      anchorRect.left - rootRect.left,
+      (this.$?.root?.clientWidth || rootRect.width) - menuState.element.offsetWidth
+    ));
+    const headerRect = this.$.header.getBoundingClientRect();
+    const top = headerRect.bottom - rootRect.top + 4;
+    menuState.element.style.left = `${left}px`;
+    menuState.element.style.top = `${top}px`;
+  }
+
+  #closeSelectionMenu() {
+    if (!this.state.activeSelectionMenu?.element) return;
+    this.state.activeSelectionMenu.element.remove();
+    this.state.activeSelectionMenu = null;
   }
 
   #renderPagination() {
