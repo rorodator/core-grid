@@ -1,3 +1,6 @@
+/**
+ * Default i18n labels by locale for the grid UI (FR/EN).
+ */
 export const defaultLabelsByLocale = {
   fr: {
     noRows: 'Aucune donnée à afficher',
@@ -81,6 +84,10 @@ export const defaultLabelsByLocale = {
   }
 };
 
+/**
+ * Default configuration for the grid component.
+ * See README for option semantics.
+ */
 const defaultConfig = {
   columns: [],
   data: [],

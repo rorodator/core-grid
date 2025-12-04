@@ -1,3 +1,8 @@
+/**
+ * Calcule la fenêtre virtuelle (indices de début/fin) selon la position du scroll.
+ * @param {{ scrollTop: number, rowHeight: number, viewportHeight: number, totalRows: number, buffer?: number }} params
+ * @returns {{ startIndex: number, endIndex: number, visibleCount: number }}
+ */
 export const computeVirtualRange = ({
   scrollTop,
   rowHeight,
@@ -11,6 +16,12 @@ export const computeVirtualRange = ({
   return { startIndex, endIndex, visibleCount };
 };
 
+/**
+ * Retourne le style CSS pour décaler le conteneur virtuel.
+ * @param {number} startIndex
+ * @param {number} rowHeight
+ * @returns {string}
+ */
 export const getOffsetStyle = (startIndex, rowHeight) => {
   const translateY = startIndex * rowHeight;
   return `transform: translateY(${translateY}px);`;

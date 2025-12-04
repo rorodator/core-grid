@@ -2,12 +2,22 @@ import defaultConfig, { defaultLabelsByLocale } from '../config/default-config.j
 import { cloneValue, deepMerge, isPlainObject } from '../utils/object.js';
 
 export class ConfigManager {
+  /**
+   * Manages the grid configuration and notifies subscribers.
+   * @param {object} [initialConfig] - Initial configuration
+   */
   constructor(initialConfig = {}) {
     this.listeners = new Set();
     this.customLabels = {};
     this.replace(initialConfig);
   }
 
+  /**
+   * Replaces the existing configuration with `nextConfig`.
+   * Applies required normalizations (pinning, grouping, pagination).
+   * @param {object} nextConfig
+   * @returns {object} current config
+   */
   replace(nextConfig = {}) {
     const normalized = this.#normalizeColumnPinningPayload(nextConfig);
     this.customLabels = cloneValue(normalized.labels || {});
@@ -25,6 +35,11 @@ export class ConfigManager {
     return this.config;
   }
 
+  /**
+   * Incrementally updates configuration.
+   * @param {object} partial - Partial config to merge
+   * @returns {object} current config
+   */
   update(partial = {}) {
     if (!isPlainObject(partial)) {
       return this.config;
@@ -47,6 +62,11 @@ export class ConfigManager {
     return this.config;
   }
 
+  /**
+   * Updates only labels (i18n).
+   * @param {object} labels - Keys/values to merge
+   * @returns {object} current labels
+   */
   updateLabels(labels = {}) {
     this.customLabels = deepMerge(this.customLabels, labels);
     this.#recomputeLabels();
@@ -54,6 +74,11 @@ export class ConfigManager {
     return this.config.labels;
   }
 
+  /**
+   * Sets locale (`fr`|`en`) and recomputes labels.
+   * @param {string} locale
+   * @returns {object} current labels
+   */
   setLocale(locale) {
     if (!defaultLabelsByLocale[locale]) {
       return this.config.labels;
@@ -63,24 +88,37 @@ export class ConfigManager {
     this.#notify({ locale, labels: this.config.labels });
     return this.config.labels;
   }
+  /**
+   * Updates theme (CSS tokens) without touching other config parts.
+   * @param {object} theme
+   * @returns {object} current theme
+   */
   updateTheme(theme = {}) {
     this.config.theme = { ...this.config.theme, ...theme };
     this.#notify({ theme: this.config.theme });
     return this.config.theme;
   }
 
+  /** Returns current configuration object (by reference). */
   get() {
     return this.config;
   }
 
+  /** Returns current column definitions. */
   getColumns() {
     return this.config.columns || [];
   }
 
+  /** Returns pagination configuration. */
   getPagination() {
     return this.config.pagination;
   }
 
+  /**
+   * Subscribes to configuration changes.
+   * @param {(config: object, payload?: object) => void} listener
+   * @returns {() => void} unsubscribe function
+   */
   subscribe(listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -90,6 +128,10 @@ export class ConfigManager {
     this.listeners.forEach((listener) => listener(this.config, payload));
   }
 
+  /**
+   * Synchronizes derived properties (computed pagination, grouping normalization).
+   * @private
+   */
   #syncDerived() {
     const { data = [], pagination } = this.config;
     if (pagination.enabled !== false && (!pagination.totalRows || pagination.totalRows < 0)) {
@@ -125,6 +167,7 @@ export class ConfigManager {
     }
   }
 
+  /** Retourne une copie profonde de la configuration. */
   cloneConfig() {
     return cloneValue(this.config);
   }
@@ -174,6 +217,12 @@ export class ConfigManager {
     }
   }
 
+  /**
+   * Normalise et applique une mise à jour partielle de la configuration `grouping`.
+   * Gère l’interaction avec le pinning/pagination, et verrouille le drag/pin des colonnes groupées.
+   * @param {object|boolean} groupingInput
+   * @private
+   */
   #applyGroupingConfig(groupingInput) {
     if (!isPlainObject(groupingInput)) {
       if (typeof groupingInput === 'boolean') {

@@ -3,6 +3,11 @@ import { createFilterActions } from './helpers/actions.js';
 import { normalizeOptions, deriveOptionsFromRows } from './helpers/list-utils.js';
 import { addFilterCloseButton } from './helpers/close-button.js';
 
+/**
+ * Registers the 'multi-checkbox' filter:
+ * - Simple list of checkboxes, returns an array of values ('in' operator)
+ * @param {import('../services/filter-registry.js').FilterRendererRegistry} registry
+ */
 export const registerSimpleMultiSelectFilter = (registry) => {
   registry.register('multi-checkbox', ({ column, currentValue = {}, apply, close, clear, labels = {}, params = {}, allRows = [] }) => {
     const preselected = Array.isArray(currentValue?.value) ? currentValue.value : [];

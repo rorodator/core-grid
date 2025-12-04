@@ -3,6 +3,11 @@ import { createFilterActions } from './helpers/actions.js';
 import { normalizeOptions, deriveOptionsFromRows } from './helpers/list-utils.js';
 import { addFilterCloseButton } from './helpers/close-button.js';
 
+/**
+ * Registers the 'options' filter (simple select).
+ * - If `params.options` is not provided, derives unique values from `allRows`.
+ * @param {import('../services/filter-registry.js').FilterRendererRegistry} registry
+ */
 export const registerOptionsFilter = (registry) => {
   registry.register('options', ({ column, currentValue, apply, close, clear, labels = {}, params = {}, allRows = [] }) => {
     const activeValue = currentValue?.value ?? '';

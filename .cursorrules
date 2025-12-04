@@ -1,3 +1,17 @@
+# Documentation & Comments Guidelines
+
+- Tous les fichiers JavaScript/TypeScript doivent être documentés en style JSDoc/Javadoc:
+  - Ajouter des blocs `/** ... */` au niveau des classes et des méthodes publiques (API).
+  - Décrire clairement les paramètres (`@param`), le retour (`@returns`) et les effets de bord/événements émis.
+  - Pour les méthodes privées complexes, ajouter au minimum un résumé JSDoc + une brève description de l’algorithme.
+- Language: All comments and JSDoc MUST be written in English.
+- Ajouter des commentaires concis dans le code aux endroits non triviaux (logique d’agrégation, filtrage, tri, virtual scroll):
+  - Expliquer l’intention, les invariants et les cas limites.
+  - Éviter les commentaires évidents (le code doit rester auto‑explicatif).
+- Les ajouts de fonctionnalités doivent inclure la mise à jour de la documentation (README) si l’API publique change.
+- Les noms d’événements personnalisés doivent être listés et décrits (payload attendu) dans la JSDoc de l’API qui les émet.
+- Les noms et signatures doivent rester stables; documenter toute dépréciation avec `@deprecated`.
+
 # Instructions spécifiques
 - Ne jamais créer de commit ni pousser vers GitHub sans demande explicite de l’utilisateur.
 

@@ -13,6 +13,10 @@ const compareValues = (a, b, dir = 'asc') => {
     : String(b).localeCompare(String(a));
 };
 
+/**
+ * Contrôle la vue de données (filtres, tri, grouping, pagination "managed").
+ * Construit un arbre de groupes quand `grouping.enabled === true`.
+ */
 export class DataController {
   constructor({ configManager, logger, operatorRegistry }) {
     this.configManager = configManager;
@@ -29,6 +33,7 @@ export class DataController {
     this.originalRows = Array.isArray(rows) ? rows.slice() : [];
     const config = this.configManager.get();
     if (!controlled && config.paginationMode === 'managed') {
+      // En mode "managed", mettre à jour automatiquement le total pour garder la pagination cohérente
       this.configManager.update({
         pagination: {
           ...config.pagination,
@@ -96,21 +101,30 @@ export class DataController {
     return this.groupTree;
   }
 
+  /**
+   * Recalcule la vue (filtres/tri), met à jour `viewRows` et (si actif) `groupTree`.
+   * @returns {Array<object>} Lignes vues (après filtres/tri)
+   * @private
+   */
   #rebuildView() {
     const config = this.configManager.get();
     let rows = this.originalRows.map((row, index) => ({ ...row, __originalIndex: index }));
     if (config.filterMode === 'managed') {
+      // Applique les filtres colonne par colonne via l’opérateur déclaré
       rows = this.#applyFilters(rows);
     }
     if (config.sortMode === 'managed') {
+      // Tri multi-colonnes en respectant l’ordre du modèle de tri
       rows = this.#applySort(rows);
     }
     this.viewRows = rows;
     if (this.#isGroupingEnabled()) {
+      // Construit l’arbre de groupes à partir de la vue courante
       this.groupTree = this.#buildGroupTree(rows);
     } else {
       this.groupTree = null;
     }
+    // Met en cohérence la pagination (page courante/total) avec la vue recalculée
     this.#syncPaginationMeta(rows.length);
     return rows;
   }
@@ -142,6 +156,7 @@ export class DataController {
     if (!entries.length) {
       return rows;
     }
+    // Chaque ligne doit passer tous les filtres déclarés
     return rows.filter((row) => entries.every(([field, filter]) => {
       const value = row[field];
       return this.operatorRegistry.evaluate(filter.operator || 'contains', {
@@ -159,6 +174,7 @@ export class DataController {
       return rows;
     }
     const model = cloneValue(this.sortModel);
+    // Trie stable multi-critères : on compare champ par champ jusqu’à différence non nulle
     return rows.slice().sort((a, b) => {
       for (const sort of model) {
         const dir = sort.direction || 'asc';
@@ -176,6 +192,15 @@ export class DataController {
     return grouping.enabled && Array.isArray(grouping.columns) && grouping.columns.length > 0;
   }
 
+  /**
+   * Construit l'arbre de grouping pour les `rows` visibles.
+   * - Respecte `grouping.columns` (champs groupables uniquement)
+   * - Applique le filtre de groupes (`filterText`, `filterBy`, `filterNormalize`)
+   * - Ajoute un "grand total" si demandé
+   * @param {Array<object>} rows
+   * @returns {Array<object>|null}
+   * @private
+   */
   #buildGroupTree(rows) {
     const config = this.configManager.get();
     const grouping = config.grouping || {};
@@ -203,6 +228,10 @@ export class DataController {
     return tree;
   }
 
+  /**
+   * Regroupe récursivement `rows` selon la liste `columns`.
+   * @private
+   */
   #groupByColumn(rows, columns, level, parentKey, aggregations) {
     if (!columns[level]) {
       return rows.map((row) => ({ __leaf: true, row, level }));
@@ -237,6 +266,12 @@ export class DataController {
     return this.#sortGroupNodes(nodes, level, columns);
   }
 
+  /**
+   * Trie les nœuds de groupe au niveau `level` selon `grouping.groupSort`.
+   * - by: 'label'|'value'|'count'|'aggregate'
+   * - direction: 'asc'|'desc'
+   * @private
+   */
   #sortGroupNodes(nodes, level, columns) {
     if (!Array.isArray(nodes) || !nodes.length) return nodes;
     const config = this.configManager.get();
@@ -322,6 +357,11 @@ export class DataController {
     return { by: 'label', direction: 'asc' };
   }
 
+  /**
+   * Calcule les agrégations pour `rows` selon la définition `aggregations`.
+   * Supporte 'sum'|'avg'|'min'|'max' ou fonction custom.
+   * @private
+   */
   #computeAggregates(rows, aggregations) {
     const result = {};
     if (!aggregations || !Object.keys(aggregations).length) {
@@ -363,6 +403,12 @@ export class DataController {
     return result;
   }
 
+  /**
+   * Filtre récursivement les nœuds de groupes.
+   * - Un groupe est conservé s'il matche lui-même OU s'il possède des descendants qui matchent
+   * - Les feuilles ne matchent pas directement (pruning sur les branches)
+   * @private
+   */
   #filterGroupNodes(nodes, filterText) {
     if (!Array.isArray(nodes)) {
       return [];
@@ -397,6 +443,10 @@ export class DataController {
       .filter(Boolean);
   }
 
+  /**
+   * Teste si un nœud de groupe matche `text` selon les options fournies.
+   * @private
+   */
   #matchesGroupNode(node, text, { normalizeMode = 'none', fields = ['label', 'value'] } = {}) {
     if (!text) return true;
     const includesField = (name) => fields.includes(name);
@@ -410,6 +460,10 @@ export class DataController {
     return false;
   }
 
+  /**
+   * Normalise le texte pour le match (lowercase + suppression des diacritiques si demandé).
+   * @private
+   */
   #normalizeFilterText(s, mode = 'none') {
     const lowered = String(s ?? '').toLowerCase();
     if (mode !== 'diacritics') return lowered;

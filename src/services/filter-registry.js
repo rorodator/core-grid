@@ -18,12 +18,22 @@ const toTimestamp = (value) => {
   return Number.isNaN(time) ? null : time;
 };
 
+/**
+ * Registre des renderers de filtres (UI).
+ * - `register(type, renderer)` pour enregistrer un renderer custom
+ * - `get(type)` pour récupérer un renderer (fallback sur `text`)
+ */
 export class FilterRendererRegistry {
   constructor() {
     this.renderers = new Map();
     this.defaultType = 'text';
   }
 
+  /**
+   * Enregistre un renderer de filtre.
+   * @param {string} type
+   * @param {(ctx: object) => HTMLElement} renderer
+   */
   register(type, renderer) {
     if (typeof renderer !== 'function') {
       throw new Error('Filter renderer must be a function');
@@ -31,11 +41,20 @@ export class FilterRendererRegistry {
     this.renderers.set(type, renderer);
   }
 
+  /**
+   * Récupère un renderer de filtre pour `type` (fallback sur `text`).
+   * @param {string} type
+   * @returns {(ctx: object) => HTMLElement}
+   */
   get(type) {
     return this.renderers.get(type) || this.renderers.get(this.defaultType);
   }
 }
 
+/**
+ * Registre des opérateurs de filtres (logique).
+ * `evaluate(name, payload)` applique l'opérateur.
+ */
 export class FilterOperatorRegistry {
   constructor() {
     this.operators = new Map();
@@ -70,6 +89,11 @@ export class FilterOperatorRegistry {
     });
   }
 
+  /**
+   * Enregistre un opérateur de filtre.
+   * @param {string} name
+   * @param {(payload: { value:any, filterValue:any, row?:object, field?:string, filter?:object }) => boolean} handler
+   */
   register(name, handler) {
     if (typeof handler !== 'function') {
       throw new Error('Filter operator must be a function');
@@ -77,6 +101,12 @@ export class FilterOperatorRegistry {
     this.operators.set(name, handler);
   }
 
+  /**
+   * Évalue un opérateur sur le payload fourni.
+   * @param {string} name
+   * @param {object} payload
+   * @returns {boolean}
+   */
   evaluate(name, payload) {
     const handler = this.operators.get(name || 'contains');
     if (!handler) {
@@ -90,6 +120,10 @@ export class FilterOperatorRegistry {
   }
 }
 
+/**
+ * Enregistre les renderers de filtres par défaut (texte, ranges, options, multi).
+ * @param {FilterRendererRegistry} registry
+ */
 export const registerDefaultFilterRenderers = (registry) => {
   registry.register('text', ({ column, currentValue, params = {}, apply, close, clear, labels = {} }) => {
     const wrapper = createElement('div', 'filter-popover filter-text');

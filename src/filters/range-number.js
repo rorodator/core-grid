@@ -2,6 +2,11 @@ import { createElement } from './helpers/element.js';
 import { createFilterActions } from './helpers/actions.js';
 import { addFilterCloseButton } from './helpers/close-button.js';
 
+/**
+ * Registers the 'number-range' filter:
+ * - Two numeric inputs (min/max) using 'between' operator
+ * @param {import('../services/filter-registry.js').FilterRendererRegistry} registry
+ */
 export const registerNumericRangeFilter = (registry) => {
   registry.register('number-range', ({ column, currentValue = {}, apply, close, clear, labels = {} }) => {
     const current = currentValue?.value || {};

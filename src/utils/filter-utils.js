@@ -1,3 +1,11 @@
+/**
+ * Indicates whether a filter value is considered "set".
+ * - Arrays: non-empty
+ * - Objects: at least one non-empty/non-null property
+ * - Primitives: not undefined/null/empty string
+ * @param {any} value
+ * @returns {boolean}
+ */
 export const hasFilterValue = (value) => {
   if (Array.isArray(value)) {
     return value.length > 0;

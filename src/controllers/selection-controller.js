@@ -1,3 +1,8 @@
+/**
+ * Gère la sélection des lignes.
+ * - Mode 'single' ou 'multi'
+ * - Sélection par lot via `setRowsSelected`
+ */
 export class SelectionController {
   constructor({ configManager, dispatch }) {
     this.configManager = configManager;
@@ -5,6 +10,11 @@ export class SelectionController {
     this.selectedKeys = new Set();
   }
 
+  /**
+   * Sélectionne/Désélectionne une ligne.
+   * @param {object} row - Ligne à sélectionner
+   * @param {{ additive?: boolean }} [options] - En multi, si true, toggle la ligne; sinon remplace
+   */
   selectRow(row, { additive = false } = {}) {
     if (!row) return;
     const key = this.#getRowKey(row);
@@ -27,16 +37,22 @@ export class SelectionController {
     }
   }
 
+  /** Indique si la ligne est sélectionnée. */
   isSelected(row) {
     const key = this.#getRowKey(row);
     return this.selectedKeys.has(key);
   }
 
+  /** Vide la sélection. */
   clear() {
     this.selectedKeys.clear();
     this.#emitChange();
   }
 
+  /**
+   * Sélectionne toutes les lignes fournies (multi).
+   * @param {Array<object>} rows
+   */
   selectAll(rows = []) {
     const selection = this.configManager.get().selection || {};
     if (selection.mode !== 'multi') return;
@@ -47,6 +63,11 @@ export class SelectionController {
     this.#emitChange();
   }
 
+  /**
+   * Force l'état de sélection d'une ligne.
+   * @param {object} row
+   * @param {boolean} selected
+   */
   setRowSelected(row, selected) {
     if (!row) return;
     const key = this.#getRowKey(row);
@@ -75,6 +96,11 @@ export class SelectionController {
     }
   }
 
+  /**
+   * Sélectionne/Désélectionne un lot de lignes (multi).
+   * @param {Array<object>} rows
+   * @param {boolean} selected
+   */
   setRowsSelected(rows = [], selected) {
     const selection = this.configManager.get().selection || {};
     if (selection.mode !== 'multi') return;

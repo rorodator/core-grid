@@ -1,4 +1,11 @@
+/**
+ * Controls pagination in "managed" mode.
+ * Emits events via `dispatch` for controlled workflows.
+ */
 export class PaginationController {
+  /**
+   * @param {{ configManager: any, dataController: any, logger: any, dispatch: Function }} deps
+   */
   constructor({ configManager, dataController, logger, dispatch }) {
     this.configManager = configManager;
     this.dataController = dataController;
@@ -14,6 +21,10 @@ export class PaginationController {
     return this.configManager.get().pagination;
   }
 
+  /**
+   * Moves to a page (1-based). In controlled mode, emits a request.
+   * @param {number} page
+   */
   setPage(page) {
     if (this.pagination.enabled === false) {
       return;
@@ -31,6 +42,10 @@ export class PaginationController {
     this.dispatch('page-changed', this.pagination);
   }
 
+  /**
+   * Sets page size. In controlled mode, emits a request.
+   * @param {number} pageSize
+   */
   setPageSize(pageSize) {
     if (this.pagination.enabled === false) {
       return;
@@ -46,6 +61,7 @@ export class PaginationController {
     this.dispatch('page-changed', this.pagination);
   }
 
+  /** Returns the current page rows (managed mode) or all rows if disabled. */
   getPageRows() {
     const pagination = this.pagination;
     if (pagination.enabled === false) {
@@ -55,6 +71,7 @@ export class PaginationController {
     return this.dataController.getPage(page, pageSize);
   }
 
+  /** Returns current pagination stats. */
   getStats() {
     const pagination = this.pagination;
     if (pagination.enabled === false) {

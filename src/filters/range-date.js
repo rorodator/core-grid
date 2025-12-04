@@ -2,6 +2,11 @@ import { createElement } from './helpers/element.js';
 import { createFilterActions } from './helpers/actions.js';
 import { addFilterCloseButton } from './helpers/close-button.js';
 
+/**
+ * Registers the 'date-range' filter:
+ * - Two inputs (from/to) using 'dateBetween' operator
+ * @param {import('../services/filter-registry.js').FilterRendererRegistry} registry
+ */
 export const registerDateRangeFilter = (registry) => {
   registry.register('date-range', ({ column, currentValue = {}, apply, close, clear, labels = {} }) => {
     const current = currentValue?.value || {};

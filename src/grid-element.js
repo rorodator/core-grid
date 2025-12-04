@@ -153,6 +153,11 @@ export class CoreGridElement extends HTMLElement {
     }
   }
 
+  /**
+   * Remplace entièrement la configuration de la grille.
+   * Applique le thème, (re)charge les données si fournies et déclenche un rendu complet.
+   * @param {object} config - Configuration complète (colonnes, données, pagination, grouping, etc.)
+   */
   setConfig(config = {}) {
     this.#resetPinState();
     this.configManager.replace(config);
@@ -163,6 +168,12 @@ export class CoreGridElement extends HTMLElement {
     this.#render();
   }
 
+  /**
+   * Met à jour la configuration de la grille de manière incrémentale.
+   * Synchronise les dépendances (données, pagination, grouping) si nécessaire et rerend l’UI.
+   * Émet des évènements `grouping-change` et `group-filter-options-change` si applicable.
+   * @param {object} partial - Fragment de configuration à fusionner
+   */
   updateConfig(partial = {}) {
     const prevGroupingSignature = this.#getGroupingSignature();
     const prevGroupingOptions = (this.configManager.get().grouping || {});
@@ -203,6 +214,11 @@ export class CoreGridElement extends HTMLElement {
     this.#render();
   }
 
+  /**
+   * Remplace les données affichées par la grille.
+   * @param {Array<object>} rows - Lignes de données
+   * @param {{ controlled?: boolean }} options - Mode contrôlé (server-side)
+   */
   setData(rows = [], options = {}) {
     const config = this.configManager.get();
     const controlled = options.controlled ?? config.dataMode === 'controlled';
@@ -280,6 +296,11 @@ export class CoreGridElement extends HTMLElement {
     });
   }
 
+  /**
+   * Épingle une colonne sur le côté demandé.
+   * @param {string} field
+   * @param {'left'|'right'} position
+   */
   pinColumn(field, position) {
     const column = this.configManager.getColumns().find((col) => col.field === field);
     if (!column) return;
@@ -291,6 +312,7 @@ export class CoreGridElement extends HTMLElement {
     this.#updateSingleColumn(field, { pinned: resolvedPosition });
   }
 
+  /** Retire l’épingle de la colonne `field`. */
   unpinColumn(field) {
     const column = this.configManager.getColumns().find((col) => col.field === field);
     if (!column) return;
@@ -300,6 +322,10 @@ export class CoreGridElement extends HTMLElement {
     this.#updateSingleColumn(field, { pinned: undefined });
   }
 
+  /**
+   * Met à jour les tokens CSS du thème courant (voir README).
+   * @param {object} tokens
+   */
   setTheme(tokens = {}) {
     this.configManager.updateTheme(tokens);
     this.#applyTheme(tokens);
@@ -311,19 +337,26 @@ export class CoreGridElement extends HTMLElement {
   }
 
 
+  /** Sélectionne toutes les lignes visibles (mode managed). */
   selectAllRows() {
     const rows = this.dataController.getRows();
     this.selectionController.selectAll(rows);
   }
 
+  /** Vide la sélection. */
   clearSelection() {
     this.selectionController.clear();
   }
 
+  /** Retourne les clés actuellement sélectionnées. */
   getSelectedKeys() {
     return this.selectionController.getSelectedKeys();
   }
 
+  /**
+   * Définit une fonction de calcul de clé de sélection.
+   * @param {(row: object) => string|number} getter
+   */
   setSelectionKeyGetter(getter) {
     const selection = this.configManager.get().selection || {};
     this.updateConfig({
@@ -334,16 +367,23 @@ export class CoreGridElement extends HTMLElement {
     });
   }
 
+  /** Affiche la toolbar (boutons d’export) en haut de la grille. */
   showToolbar() {
     const toolbar = this.configManager.get().toolbar || {};
     this.updateConfig({ toolbar: { ...toolbar, visible: true } });
   }
 
+  /** Masque la toolbar d’export. */
   hideToolbar() {
     const toolbar = this.configManager.get().toolbar || {};
     this.updateConfig({ toolbar: { ...toolbar, visible: false } });
   }
 
+  /**
+   * Exporte les données au format CSV/XLS.
+   * Scopes supportés: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped'
+   * @param {{ type?: 'csv'|'xls', scope?: string, includeAggregates?: boolean, includeTotals?: boolean }} options
+   */
   export(options = {}) {
     if (options?.scope === 'grouped' && this.#isGroupingEnabled()) {
       const { rows, columns } = this.#resolveGroupedExport(options);
@@ -375,6 +415,14 @@ export class CoreGridElement extends HTMLElement {
     return allRows;
   }
 
+  /**
+   * Construit les lignes/colonnes pour l’export groupé.
+   * - Ajoute une colonne synthétique `Group` (indentation par niveau)
+   * - Injecte les agrégats configurés dans les colonnes correspondantes
+   * @param {{ includeAggregates?: boolean, includeTotals?: boolean }} [options]
+   * @returns {{ rows: Array<object>, columns: Array<object> }}
+   * @private
+   */
   #resolveGroupedExport({ includeAggregates = true, includeTotals = true } = {}) {
     const originalColumns = this.configManager.getColumns();
     const grouping = this.configManager.get().grouping || {};
@@ -1947,12 +1995,21 @@ export class CoreGridElement extends HTMLElement {
     this.#paintRows();
   }
 
+  /**
+   * Retourne les clés des groupes actuellement ouverts.
+   * @returns {string[]} Liste des clés
+   */
   getExpandedKeys() {
     return Array.from(this.state.groupExpansion.entries())
       .filter(([, expanded]) => expanded)
       .map(([key]) => key);
   }
 
+  /**
+   * Applique un état d’expansion à partir d’une liste de clés de groupes.
+   * Persiste `expandedKeys` quand `grouping.persistent === true`.
+   * @param {string[]} keys
+   */
   setExpandedKeys(keys = []) {
     if (!Array.isArray(keys)) return;
     const next = new Map();
@@ -1963,6 +2020,10 @@ export class CoreGridElement extends HTMLElement {
     this.#paintRows();
   }
 
+  /**
+   * Ouvre tous les groupes jusqu’au niveau donné (0 = racine).
+   * @param {number} level
+   */
   expandToDepth(level = 1) {
     if (!this.#isGroupingEnabled()) return;
     const tree = this.dataController.getGroupTree();

@@ -12,6 +12,13 @@ const triggerDownload = (blob, filename) => {
   setTimeout(() => URL.revokeObjectURL(link.href), 500);
 };
 
+/**
+ * Construit un dataset JSON à partir des lignes et colonnes visibles.
+ * @param {Array<object>} rows
+ * @param {Array<object>} columns
+ * @param {{ visibleColumnsOnly?: boolean }} options
+ * @returns {Array<object>}
+ */
 const buildDataset = (rows, columns, { visibleColumnsOnly }) => {
   const usableColumns = visibleColumnsOnly
     ? columns.filter((col) => col.hidden !== true)
@@ -25,6 +32,10 @@ const buildDataset = (rows, columns, { visibleColumnsOnly }) => {
   });
 };
 
+/**
+ * Exporte en CSV (séparateur ';') et déclenche le téléchargement.
+ * @param {{ rows?: Array<object>, columns?: Array<object>, fileName?: string, visibleColumnsOnly?: boolean }} payload
+ */
 export const exportToCSV = ({
   rows = [],
   columns = [],
@@ -43,6 +54,10 @@ export const exportToCSV = ({
   triggerDownload(blob, `${fileName}.csv`);
 };
 
+/**
+ * Exporte en XLSX (via SheetJS) et déclenche le téléchargement.
+ * @param {{ rows?: Array<object>, columns?: Array<object>, fileName?: string, visibleColumnsOnly?: boolean }} payload
+ */
 export const exportToXLS = ({
   rows = [],
   columns = [],
@@ -58,6 +73,10 @@ export const exportToXLS = ({
   triggerDownload(blob, `${fileName}.xlsx`);
 };
 
+/**
+ * Routeur d'export: CSV ou XLSX.
+ * @param {{ type?: 'csv'|'xls'|'xlsx', rows?: Array<object>, columns?: Array<object>, fileName?: string }} options
+ */
 export const exportData = ({ type = 'csv', ...options }) => {
   if (type === 'xls' || type === 'xlsx') {
     exportToXLS(options);
