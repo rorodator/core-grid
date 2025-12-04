@@ -75,6 +75,29 @@ export class SelectionController {
     }
   }
 
+  setRowsSelected(rows = [], selected) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') return;
+    if (!Array.isArray(rows) || !rows.length) return;
+    let changed = false;
+    rows.forEach((row) => {
+      const key = this.#getRowKey(row);
+      if (key === undefined || key === null) return;
+      if (selected) {
+        if (!this.selectedKeys.has(key)) {
+          this.selectedKeys.add(key);
+          changed = true;
+        }
+      } else if (this.selectedKeys.has(key)) {
+        this.selectedKeys.delete(key);
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.#emitChange();
+    }
+  }
+
   getSelection() {
     return Array.from(this.selectedKeys);
   }

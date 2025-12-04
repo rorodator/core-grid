@@ -11,20 +11,23 @@
         padding: 24px;
         background: #f5f6fa;
         color: #1f1f1f;
+        overflow-x: hidden; /* Empêche le scroll horizontal global */
       }
       h1 {
         margin-top: 0;
       }
       .demo-layout {
         display: grid;
-        grid-template-columns: 280px 1fr;
+        grid-template-columns: 280px minmax(0, 1fr); /* Le panneau de droite ne dépasse jamais le viewport */
         gap: 16px;
+        max-width: 100%;
       }
       .panel {
         background: #fff;
         border-radius: 8px;
         padding: 16px;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        overflow: hidden; /* Le scroll horizontal reste dans la grille */
       }
       .panel h2 {
         margin-top: 0;

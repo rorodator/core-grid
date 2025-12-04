@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Marathon de Paris – Vue expert</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    :root {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+      color-scheme: light;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #f5f5f7;
+      color: #111827;
+      padding: 0 1rem 2rem;
+    }
+
+    .app-shell {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    /* HEADER GLOBAL */
+
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem 0;
+    }
+
+    .brand {
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      font-size: 0.9rem;
+    }
+
+    .brand span {
+      font-weight: 300;
+    }
+
+    .user-nav {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.9rem;
+    }
+
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      background: #e5e7eb;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .btn {
+      border-radius: 999px;
+      border: 1px solid #e5e7eb;
+      background: white;
+      padding: 0.4rem 0.9rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: #111827;
+      color: white;
+      border-color: #111827;
+    }
+
+    /* LAYOUT */
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 2.4fr) minmax(260px, 1fr);
+      gap: 1.5rem;
+      align-items: flex-start;
+    }
+
+    @media (max-width: 960px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: white;
+      border-radius: 0.9rem;
+      padding: 1.1rem 1.2rem;
+      box-shadow: 0 12px 25px rgba(15, 23, 42, 0.06);
+      border: 1px solid #e5e7eb;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.75rem;
+      gap: 0.75rem;
+    }
+
+    .card-title {
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    /* OBJECTIF */
+
+    .goal-header {
+      margin-bottom: 0.75rem;
+    }
+
+    .goal-title {
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-bottom: 0.3rem;
+    }
+
+    .goal-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      font-size: 0.85rem;
+      color: #6b7280;
+      margin-bottom: 0.5rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      color: #4b5563;
+    }
+
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #22c55e;
+    }
+
+    .goal-progress {
+      margin-top: 0.7rem;
+    }
+
+    .progress-bar {
+      position: relative;
+      height: 7px;
+      border-radius: 999px;
+      background: #f3f4f6;
+      overflow: hidden;
+      margin-bottom: 0.35rem;
+    }
+
+    .progress-bar-fill {
+      position: absolute;
+      inset: 0;
+      width: 52%;
+      background: linear-gradient(90deg, #4f46e5, #22c55e);
+    }
+
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: #6b7280;
+    }
+
+    /* TABS */
+
+    .tabs {
+      margin-top: 1rem;
+      border-bottom: 1px solid #e5e7eb;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .tab {
+      padding: 0.4rem 0.8rem;
+      font-size: 0.85rem;
+      border-radius: 999px 999px 0 0;
+      border: 1px solid transparent;
+      border-bottom: none;
+      cursor: pointer;
+      color: #6b7280;
+      background: transparent;
+    }
+
+    .tab-active {
+      color: #111827;
+      border-color: #e5e7eb;
+      background: #ffffff;
+      font-weight: 600;
+    }
+
+    .tab-pill {
+      margin-left: 0.3rem;
+      font-size: 0.7rem;
+      padding: 0.05rem 0.4rem;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .tab-panels {
+      padding-top: 1rem;
+    }
+
+    /* JOURNAL (résumé, pas le full formulaire ici) */
+
+    .entries-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .entry-card {
+      border-radius: 0.8rem;
+      border: 1px solid #e5e7eb;
+      padding: 0.7rem 0.8rem;
+      background: #f9fafb;
+    }
+
+    .entry-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 0.25rem;
+      gap: 0.5rem;
+    }
+
+    .entry-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .entry-meta {
+      font-size: 0.75rem;
+      color: #6b7280;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem 0.8rem;
+      margin-bottom: 0.2rem;
+    }
+
+    .entry-body {
+      font-size: 0.85rem;
+      color: #4b5563;
+    }
+
+    .chip {
+      border-radius: 999px;
+      padding: 0.1rem 0.55rem;
+      border: 1px solid #e5e7eb;
+      font-size: 0.7rem;
+    }
+
+    /* STATS RUNNING */
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.8rem;
+      margin-bottom: 1rem;
+    }
+
+    @media (max-width: 900px) {
+      .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 640px) {
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stat-card {
+      border-radius: 0.8rem;
+      border: 1px solid #e5e7eb;
+      padding: 0.7rem 0.8rem;
+      background: #f9fafb;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #9ca3af;
+      margin-bottom: 0.2rem;
+    }
+
+    .stat-value {
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .stat-sub {
+      font-size: 0.75rem;
+      color: #6b7280;
+      margin-top: 0.1rem;
+    }
+
+    .chart-placeholder {
+      border-radius: 0.8rem;
+      border: 1px dashed #d1d5db;
+      padding: 0.9rem 0.9rem 0.8rem;
+      background: #f9fafb;
+      margin-bottom: 0.8rem;
+    }
+
+    .chart-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+
+    .chart-canvas {
+      height: 140px;
+      border-radius: 0.6rem;
+      background: repeating-linear-gradient(
+        to right,
+        #e5e7eb,
+        #e5e7eb 1px,
+        transparent 1px,
+        transparent 8px
+      );
+    }
+
+    .chart-meta {
+      margin-top: 0.3rem;
+      font-size: 0.75rem;
+      color: #6b7280;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      border-radius: 999px;
+      padding: 0.1rem 0.6rem;
+      font-size: 0.7rem;
+      background: #eef2ff;
+      color: #4338ca;
+    }
+
+    .pill-warn {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    /* PLAN */
+
+    .plan-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+      gap: 1rem;
+    }
+
+    @media (max-width: 900px) {
+      .plan-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .plan-week {
+      border-radius: 0.8rem;
+      border: 1px solid #e5e7eb;
+      padding: 0.7rem 0.8rem;
+      background: #f9fafb;
+      margin-bottom: 0.6rem;
+    }
+
+    .plan-week-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .plan-day-row {
+      display: grid;
+      grid-template-columns: 90px minmax(0, 1fr) 80px;
+      gap: 0.4rem;
+      padding: 0.25rem 0;
+      font-size: 0.8rem;
+      align-items: center;
+      border-top: 1px solid #e5e7eb;
+    }
+
+    .plan-day-row:first-of-type {
+      border-top: none;
+    }
+
+    .plan-day-status {
+      text-align: right;
+      font-size: 0.75rem;
+    }
+
+    .status-done {
+      color: #16a34a;
+    }
+
+    .status-missed {
+      color: #b91c1c;
+    }
+
+    .status-planned {
+      color: #6b7280;
+    }
+
+    .hint {
+      font-size: 0.8rem;
+      color: #6b7280;
+    }
+
+    /* SIDEBAR */
+
+    .sidebar-section + .sidebar-section {
+      margin-top: 0.9rem;
+    }
+
+    .sidebar-list {
+      margin-top: 0.4rem;
+      display: grid;
+      gap: 0.3rem;
+      font-size: 0.85rem;
+    }
+
+    .sidebar-kpi {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      padding: 0.2rem 0;
+    }
+
+    .sidebar-kpi span:first-child {
+      color: #6b7280;
+    }
+
+    .link-muted {
+      font-size: 0.8rem;
+      color: #6b7280;
+      text-decoration: underline;
+      text-decoration-style: dotted;
+      cursor: pointer;
+    }
+
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- HEADER GLOBAL -->
+    <header class="app-header">
+      <div class="brand">Defi<span>Journal</span></div>
+      <nav class="user-nav">
+        <button class="btn">Mes objectifs</button>
+        <button class="btn btn-primary">+ Nouvel objectif</button>
+        <div class="avatar">AB</div>
+      </nav>
+    </header>
+
+    <main class="layout">
+
+      <!-- COLONNE PRINCIPALE -->
+      <section class="card">
+
+        <!-- EN-TÊTE OBJECTIF -->
+        <header class="goal-header">
+          <div class="card-header">
+            <div>
+              <div class="goal-title">Marathon de Paris – 42,195 km</div>
+              <div class="goal-meta">
+                <span>Sport · Course à pied · Module expert activé</span>
+                <span>Échéance&nbsp;: 12 avril 2026 (J–96)</span>
+              </div>
+            </div>
+            <div>
+              <span class="badge">
+                <span class="badge-dot"></span>
+                Objectif actif
+              </span>
+            </div>
+          </div>
+          <p style="font-size:0.9rem; color:#4b5563;">
+            Prépa marathon en 16 semaines, objectif &lt; 4 h 15.
+            4 séances / semaine, avec focus sur endurance + allure spécifique.
+          </p>
+          <div class="goal-progress">
+            <div class="progress-bar">
+              <div class="progress-bar-fill"></div>
+            </div>
+            <div class="progress-label">
+              <span>52 % du plan complété</span>
+              <span>9 semaines sur 16</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- ONGLETs -->
+        <nav class="tabs" aria-label="Navigation de l’objectif">
+          <button class="tab tab-active">Journal</button>
+          <button class="tab">
+            Stats running
+            <span class="tab-pill">expert</span>
+          </button>
+          <button class="tab">Plan d’entraînement</button>
+        </nav>
+
+        <!-- PANELS (ici les 3 affichés en même temps juste pour la maquette) -->
+        <div class="tab-panels">
+
+          <!-- PANEL JOURNAL (résumé) -->
+          <section aria-label="Journal de l’objectif">
+            <h2 style="font-size:0.9rem; font-weight:600; margin-bottom:0.5rem;">
+              Dernières entrées
+            </h2>
+            <div class="entries-list">
+              <article class="entry-card">
+                <header class="entry-header">
+                  <h3 class="entry-title">SL 24 km – test allure marathon</h3>
+                  <span class="chip">Public</span>
+                </header>
+                <div class="entry-meta">
+                  <span>Dimanche 1er mars · Matin</span>
+                  <span>24,0 km · 2 h 15</span>
+                  <span>Bloc 2 × 6 km @ 5'55 / km</span>
+                  <span>FCmoy 148 bpm</span>
+                </div>
+                <p class="entry-body">
+                  Allure marathon tenue sans trop forcer, cardiaque stable.
+                  Derniers km un peu lourds mais rien d’inquiétant.
+                  Grosse confiance pour la suite.
+                </p>
+              </article>
+
+              <article class="entry-card">
+                <header class="entry-header">
+                  <h3 class="entry-title">Fractionné 8 × 800 m</h3>
+                  <span class="chip">Cercle proche</span>
+                </header>
+                <div class="entry-meta">
+                  <span>Jeudi 26 février · Soir</span>
+                  <span>10,6 km au total</span>
+                  <span>R 1'30</span>
+                  <span>Allure 4'45–4'50 / km</span>
+                </div>
+                <p class="entry-body">
+                  Séance exigeante, mais toutes les répétitions dans la cible.
+                  RPE 8/10. À bien récupérer derrière.
+                </p>
+              </article>
+            </div>
+          </section>
+
+          <hr style="border:none; border-top:1px solid #e5e7eb; margin:1rem 0;">
+
+          <!-- PANEL STATS RUNNING -->
+          <section aria-label="Stats running expert">
+            <h2 style="font-size:0.9rem; font-weight:600; margin-bottom:0.5rem;">
+              Stats running – vue expert
+            </h2>
+
+            <div class="stats-grid">
+              <div class="stat-card">
+                <div class="stat-label">Volume 4 dernières semaines</div>
+                <div class="stat-value">52 · 56 · 60 · 58 km</div>
+                <div class="stat-sub">Variation +7 % / –3 % vs semaine précédente</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Distance hebdomadaire moyenne</div>
+                <div class="stat-value">54 km</div>
+                <div class="stat-sub">Objectif plan : 55 km</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Allure easy (médiane)</div>
+                <div class="stat-value">6'03 / km</div>
+                <div class="stat-sub">Était 6'20 / km il y a 6 semaines</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Temps en zones cardiaques</div>
+                <div class="stat-value">Z2 63 % · Z3 21 %</div>
+                <div class="stat-sub">Bonne dominance endurance</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Séances intenses / semaine</div>
+                <div class="stat-value">2</div>
+                <div class="stat-sub">Recommandé : 2 max</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Taux de complétion du plan</div>
+                <div class="stat-value">87 %</div>
+                <div class="stat-sub">3 séances manquées sur 24 prévues</div>
+              </div>
+            </div>
+
+            <div class="chart-placeholder">
+              <div class="chart-title">Volume hebdomadaire (km)</div>
+              <div class="chart-canvas"></div>
+              <div class="chart-meta">
+                <span class="hint">Basé sur les 12 dernières semaines</span>
+                <span class="pill-warn">Alerte &gt; 15 % de hausse</span>
+              </div>
+            </div>
+
+            <div class="chart-placeholder">
+              <div class="chart-title">Répartition des types de séance</div>
+              <div class="chart-canvas"></div>
+              <div class="chart-meta">
+                <span class="hint">Easy · Tempo · Seuil · Fractionné</span>
+                <span class="pill">Zone “80/20” respectée</span>
+              </div>
+            </div>
+
+            <p class="hint">
+              Ces stats viennent de la même base “entrées de journal”, mais
+              le module running lit les champs distance, durée, allure, FC, type
+              de séance pour produire ces analyses.
+            </p>
+          </section>
+
+          <hr style="border:none; border-top:1px solid #e5e7eb; margin:1rem 0;">
+
+          <!-- PANEL PLAN D'ENTRAINEMENT -->
+          <section aria-label="Plan d’entraînement">
+            <h2 style="font-size:0.9rem; font-weight:600; margin-bottom:0.5rem;">
+              Plan d’entraînement – Semaine 10 / 16
+            </h2>
+
+            <div class="plan-grid">
+              <div>
+                <div class="plan-week">
+                  <div class="plan-week-header">
+                    <span>Semaine 10 · Objectif 58 km</span>
+                    <span class="hint">Réalisé : 56 km</span>
+                  </div>
+
+                  <div class="plan-day-row">
+                    <div>Lundi</div>
+                    <div>Repos / mobilité</div>
+                    <div class="plan-day-status status-done">OK</div>
+                  </div>
+                  <div class="plan-day-row">
+                    <div>Mardi</div>
+                    <div>Footing 10 km easy + 4×100 m</div>
+                    <div class="plan-day-status status-done">OK</div>
+                  </div>
+                  <div class="plan-day-row">
+                    <div>Mercredi</div>
+                    <div>8 × 800 m @ 4'45 / km (R 1'30)</div>
+                    <div class="plan-day-status status-done">OK</div>
+                  </div>
+                  <div class="plan-day-row">
+                    <div>Jeudi</div>
+                    <div>Footing 8 km très facile</div>
+                    <div class="plan-day-status status-missed">Manquée</div>
+                  </div>
+                  <div class="plan-day-row">
+                    <div>Vendredi</div>
+                    <div>Renforcement bas du corps (30 min)</div>
+                    <div class="plan-day-status status-planned">Planifié</div>
+                  </div>
+                  <div class="plan-day-row">
+                    <div>Samedi</div>
+                    <div>Footing 10 km easy</div>
+                    <div class="plan-day-status status-planned">Planifié</div>
+                  </div>
+                  <div class="plan-day-row">
+                    <div>Dimanche</div>
+                    <div>SL 24 km avec 2 × 6 km allure marathon</div>
+                    <div class="plan-day-status status-done">OK</div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div class="stat-card">
+                  <div class="stat-label">Rappel rapide</div>
+                  <div class="stat-value">87 % du plan respecté</div>
+                  <div class="stat-sub">
+                    5 séances manquées (toutes faciles) ·
+                    charges intenses bien réparties.
+                  </div>
+                </div>
+
+                <div style="margin-top:0.6rem;" class="hint">
+                  Chaque séance planifiée peut être liée à une entrée de journal.
+                  Si aucune entrée ne correspond, la séance reste “manquée”
+                  ou “planifiée”.
+                </div>
+
+                <p class="hint" style="margin-top:0.4rem;">
+                  Dans la base, ce module n’ajoute que :
+                  <br>– des “planned_sessions” pour l’objectif
+                  <br>– des liens entre planned_session_id et entry_id.
+                </p>
+              </div>
+            </div>
+          </section>
+
+        </div>
+
+      </section>
+
+      <!-- SIDEBAR -->
+      <aside aria-label="Résumé expert et santé du plan">
+
+        <section class="card sidebar-section">
+          <div class="card-header">
+            <h2 class="card-title">Vue d’ensemble</h2>
+            <span class="badge">Running expert</span>
+          </div>
+          <div class="sidebar-list">
+            <div class="sidebar-kpi">
+              <span>Forme actuelle (subjective)</span>
+              <span>7 / 10</span>
+            </div>
+            <div class="sidebar-kpi">
+              <span>Charge 7 derniers jours</span>
+              <span>“Élevée”</span>
+            </div>
+            <div class="sidebar-kpi">
+              <span>Risque fatigue/blessure</span>
+              <span style="color:#b45309;">Modéré</span>
+            </div>
+            <div class="sidebar-kpi">
+              <span>Dernière sortie longue</span>
+              <span>24 km (J–3)</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card sidebar-section">
+          <div class="card-header">
+            <h2 class="card-title">Conseils du module</h2>
+          </div>
+          <div class="sidebar-list">
+            <span>✔ 2 séances intenses max / semaine respectées.</span>
+            <span>✔ Répartition 80 % easy / 20 % intense correcte.</span>
+            <span>⚠ Volume en légère hausse (&gt; 10 %). Prévoir semaine allégée.</span>
+          </div>
+        </section>
+
+        <section class="card sidebar-section">
+          <div class="card-header">
+            <h2 class="card-title">Matériel</h2>
+          </div>
+          <div class="sidebar-list">
+            <span>👟 Pegasus 41 — 612 km</span>
+            <span>👟 Endorphin Speed — 248 km</span>
+          </div>
+          <p class="hint" style="margin-top:0.4rem;">
+            Alertes usure &gt; 700 km.
+          </p>
+        </section>
+
+      </aside>
+
+    </main>
+  </div>
+</body>
+</html>

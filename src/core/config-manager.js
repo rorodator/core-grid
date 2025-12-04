@@ -114,6 +114,10 @@ export class ConfigManager {
     grouping.groupable = grouping.groupable !== false;
     grouping.filterable = grouping.filterable !== false;
     grouping.animated = grouping.animated !== false;
+    grouping.filterNormalize = grouping.filterNormalize === 'diacritics' ? 'diacritics' : 'none';
+    grouping.filterBy = Array.isArray(grouping.filterBy) && grouping.filterBy.length
+      ? grouping.filterBy.filter((k) => k === 'label' || k === 'value' || k === 'aggregates')
+      : ['label', 'value'];
     this.config.grouping = grouping;
     if (grouping.enabled) {
       this.config.columnPinning.enabled = false;
@@ -221,6 +225,15 @@ export class ConfigManager {
     }
     if (typeof groupingInput.filterText === 'string') {
       grouping.filterText = groupingInput.filterText;
+    }
+    if (typeof groupingInput.filterNormalize === 'string') {
+      grouping.filterNormalize = groupingInput.filterNormalize === 'diacritics' ? 'diacritics' : 'none';
+    }
+    if (Array.isArray(groupingInput.filterBy)) {
+      grouping.filterBy = groupingInput.filterBy.filter((k) => k === 'label' || k === 'value' || k === 'aggregates');
+      if (!grouping.filterBy.length) {
+        grouping.filterBy = ['label', 'value'];
+      }
     }
     this.config.grouping = grouping;
     if (grouping.enabled) {

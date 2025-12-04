@@ -19,6 +19,22 @@ export const baseStyles = `
   --core-grid-pin-popover-bg: var(--core-grid-filter-bg);
   --core-grid-pin-popover-color: var(--core-grid-filter-color);
   --core-grid-pin-popover-border: var(--core-grid-filter-border);
+  /* Grouping theming */
+  --core-grid-group-bg: #1a1a1a0d;
+  --core-grid-group-border: #2a2d3a;
+  --core-grid-group-label-color: var(--core-grid-header-color);
+  --core-grid-group-caret-color: var(--core-grid-header-color);
+  --core-grid-group-panel-bg: var(--core-grid-bg);
+  --core-grid-group-panel-border: var(--core-grid-border-color);
+  --core-grid-group-dropzone-border: var(--core-grid-border-color);
+  --core-grid-group-placeholder-color: #b0b9d0;
+  --core-grid-group-chip-bg: transparent;
+  --core-grid-group-chip-color: var(--core-grid-header-color);
+  --core-grid-group-chip-border: var(--core-grid-border-color);
+  --core-grid-group-chip-hover-border: var(--core-grid-accent);
+  --core-grid-group-pinned-bg: var(--core-grid-row-bg);
+  --core-grid-group-select-border: var(--core-grid-border-color);
+  --core-grid-group-select-outline: var(--core-grid-accent);
   --core-grid-font-size: 13px;
   --core-grid-pinned-left-width: 0px;
   --core-grid-pinned-right-width: 0px;
@@ -458,7 +474,7 @@ export const baseStyles = `
 }
 
 .grid-row.group-row {
-  background: var(--core-grid-group-bg, #1a1a1a0d);
+  background: var(--core-grid-group-bg);
   font-weight: 600;
 }
 
@@ -484,10 +500,12 @@ export const baseStyles = `
   width: 20px;
   height: 20px;
   line-height: 1;
+  color: var(--core-grid-group-caret-color);
 }
 
 .group-label {
   font-weight: 600;
+  color: var(--core-grid-group-label-color);
 }
 .row-fade-in {
   animation: core-grid-row-fade-in 0.26s ease-out;
@@ -508,8 +526,8 @@ export const baseStyles = `
   flex-direction: column;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--core-grid-border-color);
-  background: var(--core-grid-bg);
+  border-bottom: 1px solid var(--core-grid-group-panel-border);
+  background: var(--core-grid-group-panel-bg);
 }
 .group-panel-filter {
   width: 100%;
@@ -524,16 +542,16 @@ export const baseStyles = `
 .group-panel-dropzone {
   min-height: 36px;
   padding: 6px;
-  border: 1px dashed var(--core-grid-border-color);
+  border: 1px dashed var(--core-grid-group-dropzone-border);
   border-radius: 6px;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  color: #b0b9d0;
+  color: var(--core-grid-group-placeholder-color);
 }
 .group-panel-dropzone.drag-over {
-  border-color: var(--core-grid-accent);
+  border-color: var(--core-grid-group-chip-hover-border);
   box-shadow: 0 0 0 2px rgba(26, 209, 165, 0.2);
 }
 .group-panel-placeholder {
@@ -544,9 +562,9 @@ export const baseStyles = `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: transparent;
-  border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  background: var(--core-grid-group-chip-bg);
+  border: 1px solid var(--core-grid-group-chip-border);
+  color: var(--core-grid-group-chip-color);
   border-radius: 14px;
   padding: 3px 8px;
   font-size: 12px;
@@ -559,8 +577,8 @@ export const baseStyles = `
   opacity: 0.85;
 }
 .group-panel-chip:hover {
-  border-color: var(--core-grid-accent);
-  color: var(--core-grid-accent);
+  border-color: var(--core-grid-group-chip-hover-border);
+  color: var(--core-grid-group-chip-hover-border);
 }
 .group-panel-chip button {
   background: transparent;
@@ -616,6 +634,26 @@ export const baseStyles = `
   box-shadow: 2px 0 6px rgba(0, 0, 0, 0.25);
 }
 
+/* En mode grouping, désactive l'effet 3D de la zone pinned pour cohérence visuelle */
+.grid-root[data-grouping="true"] .grid-row .pinned-left,
+.grid-root[data-grouping="true"] .grid-header .pinned-left {
+  box-shadow: none;
+}
+
+/* Évite toute transparence sous la zone pinned des lignes de groupe lors du scroll horizontal */
+.grid-root[data-grouping="true"] .grid-row.group-row .pinned-left {
+  background-color: var(--core-grid-group-pinned-bg, var(--core-grid-row-bg));
+}
+
+/* Légère différenciation visuelle du sélecteur de groupe (sans casser l’alignement) */
+.grid-root[data-grouping="true"] .grid-row.group-row .selection-cell {
+  box-shadow: inset 0 0 0 1px var(--core-grid-border-color);
+}
+.grid-root[data-grouping="true"] .grid-row.group-row .selection-checkbox {
+  outline: 1px solid var(--core-grid-accent);
+  outline-offset: -1px;
+}
+
 .grid-row .pinned-right,
 .grid-header .pinned-right {
   right: 0;
@@ -633,6 +671,11 @@ export const baseStyles = `
 .grid-row.selected {
   outline: 1px solid var(--core-grid-accent);
   background: var(--core-grid-row-selected-bg);
+}
+
+.grid-row:focus {
+  outline: 1px solid var(--core-grid-accent);
+  outline-offset: -1px;
 }
 
 .grid-row:hover {
@@ -655,10 +698,39 @@ export const baseStyles = `
   justify-content: center;
 }
 
+/* Stabilise les largeurs et évite les décalages en grouping */
+.grid-header-cell.selection-column {
+  padding: 0;
+  box-sizing: border-box;
+}
+.grid-cell.selection-cell {
+  padding: 0;
+  box-sizing: border-box;
+}
+
 .selection-checkbox {
   width: 16px;
   height: 16px;
   cursor: pointer;
+}
+
+/* Force une taille constante des cases, même dans les cellules de groupe,
+   en surclassant la règle générique .grid-cell input { width: 100% } */
+.grid-cell .selection-checkbox {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0;
+  -webkit-appearance: checkbox;
+  appearance: checkbox;
+}
+
+/* Harmonise la zone pinned avec les lignes de groupe (évite l'effet de surbrillance) */
+.grid-row.group-row .pinned-left {
+  background-color: inherit;
+  box-shadow: none;
 }
 
 .grid-cell {

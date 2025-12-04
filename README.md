@@ -78,15 +78,47 @@ grid.setConfig({
 - Sélection : `selection.showCheckboxes` ajoute une colonne dédiée (automatiquement épinglée à gauche) avec case à cocher “select all”. `selection.primaryKey` ou `selection.keyGetter(row)` déterminent la clé primaire. API associée : `grid.selectAllRows()`, `grid.clearSelection()`, `grid.getSelectedKeys()`, `grid.setSelectionKeyGetter(fn)`.
 - Un indicateur optionnel (`diagnostics.visible`) s’affiche sous la table : par défaut il indique le nombre de lignes disponibles vs filtrées et peut être personnalisé via `diagnostics.formatter({ displayedRows, totalRows, pagination, filteredRows, filtered })`.
 - Une toolbar intégrée peut être activée via `toolbar.visible: true` (boutons CSV/XLS alignés à droite) et contrôlée à chaud via `grid.showToolbar()` / `grid.hideToolbar()`.
-- Les boutons CSV/XLS proposent automatiquement un menu lorsqu’il existe plusieurs portées possibles : dataset complet, page courante, lignes sélectionnées, sélection sur la page. L’API `grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection' | 'selection-page' })` expose les mêmes options.
+- Les boutons CSV/XLS proposent automatiquement un menu lorsqu’il existe plusieurs portées possibles : dataset complet, page courante, lignes sélectionnées, sélection sur la page, et (si grouping actif) export groupé.  
+  API: `grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped' })`.
 
 ## Grouping (expérimental)
 
-- `grouping.enabled`, `grouping.columns`, `grouping.mode (managed|controlled)`, `collapseDefault` et agrégations (`sum`, `avg`, `min`, `max`).
-- Incompatible avec le pinning et la pagination client (celle-ci est masquée automatiquement).
-- API : `grid.expandAllGroups()`, `grid.collapseAllGroups()`, configuration dynamique via `grid.updateConfig({ grouping: { ... } })`.
-- Les lignes de groupe affichent un gutter (caret + indentation) et peuvent exposer des agrégations pour les colonnes numériques.
-- Démo : `demo/grouping.html`.
+- Options principales:
+  - `grouping.enabled`, `grouping.columns`, `grouping.mode ('managed'|'controlled')`
+  - `collapseDefault: 'expanded'|'collapsed'`
+  - `aggregations`: par champ (`sum`|`avg`|`min`|`max` ou fonction custom `(rows) => any`)
+  - `groupable` (DnD + panneau), `filterable` (input panneau), `animated` (ouverture/fermeture smooth)
+  - `persistent` + `expandedKeys`: persistance de l’état d’expansion (clé de groupe = `field:value` chaîné par `::`)
+  - `groupSort`: tri des groupes par niveau
+    - Chaîne: `'label'|'label:desc'|'value'|'value:desc'|'count'|'count:desc'|'aggregate:<field>'|'aggregate:<field>:desc'`
+    - Objet: `{ by: 'label'|'value'|'count'|'aggregate', field?: 'volume', direction: 'asc'|'desc' }`
+    - Tableau: un entry par niveau (le dernier sert de fallback)
+  - `groupLabelFormatter({ node, aggregates, level })`: permet de produire un label custom (string ou Node)
+  - Filtres de groupe:
+    - `filterText` (texte), `filterNormalize: 'none'|'diacritics'` (ignorer les accents)
+    - `filterBy: ['label','value','aggregates']` (champs ciblés)
+- Incompatibilité: pinning/pagination client masqués automatiquement pendant le grouping.
+- API:
+  - Etat/expansion: `grid.expandAllGroups()`, `grid.collapseAllGroups()`, `grid.getExpandedKeys()`, `grid.setExpandedKeys(keys)`, `grid.expandToDepth(level)`
+  - Panneau: `grid.enableGroupFilter()`, `grid.disableGroupFilter()`, `grid.enableGroupingDragDrop()`, `grid.disableGroupingDragDrop()`
+  - Sélection: `selection.groupBehavior: 'toggle-descendants'` (checkbox tri‑state par groupe)
+- Événements:
+  - `group-open` / `group-close` ({ key, field, value, level, expanded })
+  - `grouping-change` ({ columns, enabled })
+  - `group-reorder` ({ order, moved, target, position })
+  - `group-filter-change` ({ text, filterNormalize, filterBy })
+  - `group-filter-options-change` ({ filterNormalize, filterBy })
+  - `group-expand-all` / `group-collapse-all`
+- Export groupé:
+  - `grid.export({ type: 'csv'|'xls', scope: 'grouped', includeAggregates?: true, includeTotals?: true })`
+  - Ajoute une colonne `Group` (indentée); injecte les agrégats configurés dans leurs colonnes si `includeAggregates`
+- Thème:
+  - Variables CSS dédiées (surchargées via `grid.setTheme({...})`):
+    - `--core-grid-group-bg`, `--core-grid-group-label-color`, `--core-grid-group-caret-color`
+    - `--core-grid-group-panel-bg`, `--core-grid-group-panel-border`, `--core-grid-group-dropzone-border`, `--core-grid-group-placeholder-color`
+    - `--core-grid-group-chip-bg`, `--core-grid-group-chip-color`, `--core-grid-group-chip-border`, `--core-grid-group-chip-hover-border`
+    - `--core-grid-group-pinned-bg`, `--core-grid-group-select-border`, `--core-grid-group-select-outline`
+- Démo: `demo/grouping.html` (tri, filtres avec/ss accents, persistance, export groupé, sélection par groupe, toolbar export).
 
 ## Largeurs de colonnes
 

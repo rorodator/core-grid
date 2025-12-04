@@ -17,7 +17,8 @@ export const defaultLabelsByLocale = {
       all: 'Toutes les lignes',
       page: 'Page courante',
       selection: 'Lignes sélectionnées',
-      selectionPage: 'Sélection sur la page'
+      selectionPage: 'Sélection sur la page',
+      grouped: 'Export groupé'
     },
     filter: {
       title: 'Filtre',
@@ -56,7 +57,8 @@ export const defaultLabelsByLocale = {
       all: 'All rows',
       page: 'Current page',
       selection: 'Selected rows',
-      selectionPage: 'Selected rows (page)'
+      selectionPage: 'Selected rows (page)',
+      grouped: 'Grouped export'
     },
     filter: {
       title: 'Filter',
@@ -91,6 +93,7 @@ const defaultConfig = {
     showCheckboxes: false,
     primaryKey: null,
     keyGetter: null,
+    groupBehavior: 'none', // 'none' | 'toggle-descendants'
     columnWidth: 44
   },
   columnPinning: {
@@ -120,6 +123,9 @@ const defaultConfig = {
     groupable: true,
     filterable: true,
     animated: true,
+    groupLabelFormatter: null,
+    filterNormalize: 'none', // 'none' | 'diacritics'
+    filterBy: ['label', 'value'], // can include 'aggregates'
     showGrandTotal: false,
     totalLabel: 'Total',
     persistent: false,

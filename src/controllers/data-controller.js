@@ -234,7 +234,92 @@ export class DataController {
         children
       });
     });
+    return this.#sortGroupNodes(nodes, level, columns);
+  }
+
+  #sortGroupNodes(nodes, level, columns) {
+    if (!Array.isArray(nodes) || !nodes.length) return nodes;
+    const config = this.configManager.get();
+    const grouping = config.grouping || {};
+    const sortConfig = this.#getGroupSortConfig(grouping.groupSort, level);
+    if (!sortConfig) return nodes;
+    const { by = 'label', direction = 'asc', field } = sortConfig;
+    const dir = direction === 'desc' ? -1 : 1;
+    const safeString = (v) => (v == null ? '' : String(v));
+    const safeNumber = (v) => (v == null || Number.isNaN(Number(v)) ? null : Number(v));
+    const comparator = (a, b) => {
+      if (!a?.__group || !b?.__group) return 0;
+      if (by === 'count') {
+        const av = a.count ?? 0;
+        const bv = b.count ?? 0;
+        return (av - bv) * dir;
+      }
+      if (by === 'value') {
+        const av = safeString(a.value);
+        const bv = safeString(b.value);
+        return av.localeCompare(bv) * dir;
+      }
+      if (by === 'aggregate') {
+        const av = safeNumber(a.aggregates?.[field]);
+        const bv = safeNumber(b.aggregates?.[field]);
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        return (av - bv) * dir;
+      }
+      // default 'label'
+      const av = safeString(a.label);
+      const bv = safeString(b.label);
+      return av.localeCompare(bv) * dir;
+    };
+    nodes.sort(comparator);
     return nodes;
+  }
+
+  #getGroupSortConfig(groupSort, level) {
+    if (!groupSort) return { by: 'label', direction: 'asc' };
+    // Array per level
+    if (Array.isArray(groupSort)) {
+      const entry = groupSort[level] ?? groupSort[groupSort.length - 1];
+      return this.#normalizeGroupSortEntry(entry);
+    }
+    // String shorthand e.g. 'value', 'value:desc', 'aggregate:volume:asc'
+    if (typeof groupSort === 'string') {
+      return this.#parseGroupSortString(groupSort);
+    }
+    // Object for all levels
+    if (typeof groupSort === 'object') {
+      return this.#normalizeGroupSortEntry(groupSort);
+    }
+    return { by: 'label', direction: 'asc' };
+  }
+
+  #normalizeGroupSortEntry(entry) {
+    if (!entry || typeof entry !== 'object') return { by: 'label', direction: 'asc' };
+    const by = entry.by === 'value' || entry.by === 'count' || entry.by === 'aggregate' ? entry.by : 'label';
+    const direction = entry.direction === 'desc' ? 'desc' : 'asc';
+    const field = by === 'aggregate' ? entry.field : undefined;
+    return { by, direction, field };
+  }
+
+  #parseGroupSortString(s) {
+    const parts = String(s).split(':').map((x) => x.trim()).filter(Boolean);
+    // value[:asc|desc]
+    if (parts[0] === 'value' || parts[0] === 'label' || parts[0] === 'count') {
+      return {
+        by: parts[0],
+        direction: parts[1] === 'desc' ? 'desc' : 'asc'
+      };
+    }
+    // aggregate:<field>[:asc|desc]
+    if (parts[0] === 'aggregate') {
+      return {
+        by: 'aggregate',
+        field: parts[1],
+        direction: parts[2] === 'desc' ? 'desc' : 'asc'
+      };
+    }
+    return { by: 'label', direction: 'asc' };
   }
 
   #computeAggregates(rows, aggregations) {
@@ -282,7 +367,11 @@ export class DataController {
     if (!Array.isArray(nodes)) {
       return [];
     }
-    const lowered = (filterText || '').toLowerCase();
+    const config = this.configManager.get();
+    const grouping = config.grouping || {};
+    const normalizeMode = grouping.filterNormalize === 'diacritics' ? 'diacritics' : 'none';
+    const fields = Array.isArray(grouping.filterBy) && grouping.filterBy.length ? grouping.filterBy : ['label', 'value'];
+    const lowered = this.#normalizeFilterText(filterText || '', normalizeMode);
     const filtering = Boolean(lowered);
     return nodes
       .map((node) => {
@@ -291,7 +380,7 @@ export class DataController {
         if (!node.__group) {
           return filtering ? null : node;
         }
-        const matchesSelf = this.#matchesGroupNode(node, lowered);
+        const matchesSelf = this.#matchesGroupNode(node, lowered, { normalizeMode, fields });
         if (matchesSelf) {
           // Si le groupe matche, on conserve toute la branche telle quelle.
           return {
@@ -308,11 +397,27 @@ export class DataController {
       .filter(Boolean);
   }
 
-  #matchesGroupNode(node, text) {
+  #matchesGroupNode(node, text, { normalizeMode = 'none', fields = ['label', 'value'] } = {}) {
     if (!text) return true;
-    const label = `${node.label ?? ''}`.toLowerCase();
-    const value = `${node.value ?? ''}`.toLowerCase();
-    return label.includes(text) || value.includes(text);
+    const includesField = (name) => fields.includes(name);
+    const norm = (s) => this.#normalizeFilterText(String(s ?? ''), normalizeMode);
+    if (includesField('label') && norm(node.label).includes(text)) return true;
+    if (includesField('value') && norm(node.value).includes(text)) return true;
+    if (includesField('aggregates') && node.aggregates) {
+      // Parcourt des agrégats: match si n'importe quelle valeur stringifiée contient le texte
+      return Object.values(node.aggregates).some((v) => norm(v).includes(text));
+    }
+    return false;
+  }
+
+  #normalizeFilterText(s, mode = 'none') {
+    const lowered = String(s ?? '').toLowerCase();
+    if (mode !== 'diacritics') return lowered;
+    try {
+      return lowered.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch {
+      return lowered;
+    }
   }
 
   #createGrandTotalNode(rows, grouping, aggregations, columns) {

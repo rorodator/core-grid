@@ -118,10 +118,15 @@ export class CoreGridElement extends HTMLElement {
     this.#bindOutsideClick();
     this.#applyTheme(this.configManager.get().theme);
     this.addEventListener('selection-changed', () => {
-      if (this.#shouldRenderSelectionColumn()) {
+      // En mode grouping, éviter de recalculer l'entête pour prévenir les micro-décalages de largeur.
+      // On se contente de repeindre les lignes (checkbox, tri-state).
+      if (this.#shouldRenderSelectionColumn() && !this.#isGroupingEnabled()) {
         this.#renderHeader();
+        this.#applyPinnedOffsets();
+        this.#syncVerticalScrollbarGap();
       }
       this.#paintRows();
+      this.#renderDiagnostics();
     });
   }
 
@@ -160,6 +165,9 @@ export class CoreGridElement extends HTMLElement {
 
   updateConfig(partial = {}) {
     const prevGroupingSignature = this.#getGroupingSignature();
+    const prevGroupingOptions = (this.configManager.get().grouping || {});
+    const prevNormalize = prevGroupingOptions.filterNormalize;
+    const prevFilterBy = Array.isArray(prevGroupingOptions.filterBy) ? prevGroupingOptions.filterBy.slice() : undefined;
     this.configManager.update(partial);
     const nextGroupingSignature = this.#getGroupingSignature();
     const groupingChanged = prevGroupingSignature !== nextGroupingSignature;
@@ -177,6 +185,17 @@ export class CoreGridElement extends HTMLElement {
     if (groupingChanged) {
       this.state.groupExpansion = new Map();
       this.#emit('grouping-change', { columns: this.#getGroupingOrder(), enabled: this.#isGroupingEnabled() });
+    }
+    // Évènement options de filtre groupe si modifiées
+    const nextGroupingOptions = (this.configManager.get().grouping || {});
+    const nextNormalize = nextGroupingOptions.filterNormalize;
+    const nextFilterBy = Array.isArray(nextGroupingOptions.filterBy) ? nextGroupingOptions.filterBy : undefined;
+    const filterByChanged = JSON.stringify(prevFilterBy || []) !== JSON.stringify(nextFilterBy || []);
+    if (prevNormalize !== nextNormalize || filterByChanged) {
+      this.#emit('group-filter-options-change', {
+        filterNormalize: nextNormalize,
+        filterBy: nextFilterBy
+      });
     }
     if (partial.theme) {
       this.#applyTheme(partial.theme);
@@ -326,6 +345,11 @@ export class CoreGridElement extends HTMLElement {
   }
 
   export(options = {}) {
+    if (options?.scope === 'grouped' && this.#isGroupingEnabled()) {
+      const { rows, columns } = this.#resolveGroupedExport(options);
+      exportData({ rows, columns, ...options });
+      return;
+    }
     const rows = this.#resolveExportRows(options.scope);
     const columns = this.configManager.getColumns();
     exportData({ rows, columns, ...options });
@@ -349,6 +373,58 @@ export class CoreGridElement extends HTMLElement {
       return displayedRows.filter((row) => selectedKeys.has(keyFor(row)));
     }
     return allRows;
+  }
+
+  #resolveGroupedExport({ includeAggregates = true, includeTotals = true } = {}) {
+    const originalColumns = this.configManager.getColumns();
+    const grouping = this.configManager.get().grouping || {};
+    const aggregations = grouping.aggregations || {};
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree) || !tree.length) {
+      return { rows: [], columns: originalColumns };
+    }
+    // Columns: add a first synthetic "Group" column, keep others, aggregates will fill their matching fields
+    const groupColumn = { field: '__group', headerName: 'Group', width: 220 };
+    const columns = [groupColumn, ...originalColumns];
+    const labelFormatter = typeof grouping.groupLabelFormatter === 'function' ? grouping.groupLabelFormatter : null;
+    const rows = [];
+    const buildLabel = (node) => {
+      const defaultText = `${node.label}: ${node.value} (${node.count})`;
+      if (labelFormatter) {
+        const out = labelFormatter({ node, aggregates: node.aggregates, level: node.level });
+        if (typeof out === 'string') return out;
+        // Node instance -> strip textContent for CSV/XLS
+        if (out && out.textContent) return out.textContent;
+      }
+      return defaultText;
+    };
+    const indent = (level) => '  '.repeat(Math.max(0, level || 0));
+    const traverse = (nodes) => {
+      nodes.forEach((node) => {
+        if (node.__group) {
+          if (!node.totalRow || includeTotals) {
+            const entry = { __group: `${indent(node.level)}${buildLabel(node)}` };
+            if (includeAggregates && node.aggregates) {
+              Object.keys(aggregations || {}).forEach((field) => {
+                entry[field] = node.aggregates[field];
+              });
+            }
+            rows.push(entry);
+          }
+          traverse(node.children || []);
+          return;
+        }
+        if (node.__leaf && node.row) {
+          const data = {};
+          originalColumns.forEach((col) => {
+            data[col.field] = node.row[col.field];
+          });
+          rows.push(data);
+        }
+      });
+    };
+    traverse(tree);
+    return { rows, columns };
   }
 
   updateColumns(columns = []) {
@@ -411,6 +487,12 @@ export class CoreGridElement extends HTMLElement {
         ...grouping,
         filterText
       }
+    });
+    const options = this.configManager.get().grouping || {};
+    this.#emit('group-filter-change', {
+      text: filterText,
+      filterNormalize: options.filterNormalize,
+      filterBy: options.filterBy
     });
   }
 
@@ -508,6 +590,10 @@ export class CoreGridElement extends HTMLElement {
       pagination: this.shadowRoot.querySelector('.grid-pagination'),
       diagnostics: this.shadowRoot.querySelector('.diagnostics')
     };
+    // Rôle ARIA sur la zone des lignes pour navigation assistive
+    if (this.$?.rows) {
+      this.$.rows.setAttribute('role', 'treegrid');
+    }
   }
 
   #bindToolbar() {
@@ -577,6 +663,9 @@ export class CoreGridElement extends HTMLElement {
     const options = [
       { scope: 'all', label: translate('all', 'All rows'), disabled: false }
     ];
+    if (this.#isGroupingEnabled()) {
+      options.unshift({ scope: 'grouped', label: translate('grouped', 'Grouped export'), disabled: false });
+    }
     if (paginationEnabled) {
       options.push({ scope: 'page', label: translate('page', 'Current page'), disabled: false });
     }
@@ -1117,6 +1206,7 @@ export class CoreGridElement extends HTMLElement {
     this.$.empty.textContent = this.configManager.get().labels.noRows;
     const autoResize = this.configManager.get().columnAutoResize !== false;
     this.$.root.dataset.autoResize = autoResize ? 'true' : 'false';
+    this.$.root.dataset.grouping = this.#isGroupingEnabled() ? 'true' : 'false';
     this.#renderToolbar();
     this.#renderGroupPanel();
     this.#renderHeader();
@@ -1363,23 +1453,26 @@ export class CoreGridElement extends HTMLElement {
     cell.dataset.field = SELECTION_FIELD;
     cell.dataset.pinned = 'left';
     cell.draggable = false;
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.className = 'selection-checkbox';
-    const rows = this.dataController.getRows();
-    const totalSelectable = rows.length;
-    const selectedCount = this.selectionController.getSelection().length;
-    checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
-    checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
-    checkbox.addEventListener('click', (event) => event.stopPropagation());
-    checkbox.addEventListener('change', () => {
-      if (checkbox.checked) {
-        this.selectionController.selectAll(rows);
-      } else {
-        this.selectionController.clear();
-      }
-    });
-    cell.appendChild(checkbox);
+    // En mode grouping, ne pas afficher de checkbox "select all" dans l'entête
+    if (!this.#isGroupingEnabled()) {
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'selection-checkbox';
+      const rows = this.dataController.getRows();
+      const totalSelectable = rows.length;
+      const selectedCount = this.selectionController.getSelection().length;
+      checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
+      checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
+      checkbox.addEventListener('click', (event) => event.stopPropagation());
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          this.selectionController.selectAll(rows);
+        } else {
+          this.selectionController.clear();
+        }
+      });
+      cell.appendChild(checkbox);
+    }
     const width = this.#getSelectionColumnWidth();
     cell.style.flex = '0 0 auto';
     cell.style.width = `${width}px`;
@@ -1677,7 +1770,11 @@ export class CoreGridElement extends HTMLElement {
     const signature = grouping.columns.join('|');
     if (signature !== this.state.groupSignature) {
       this.state.groupSignature = signature;
-      this.state.groupExpansion = new Map();
+      const next = new Map();
+      if (grouping.persistent && Array.isArray(grouping.expandedKeys)) {
+        grouping.expandedKeys.forEach((key) => next.set(key, true));
+      }
+      this.state.groupExpansion = next;
     }
   }
 
@@ -1697,6 +1794,7 @@ export class CoreGridElement extends HTMLElement {
       field: node.field,
       value: node.value
     });
+    this.#syncExpandedKeysToConfig();
     this.#updateVirtualRange();
     this.#paintRows();
   }
@@ -1758,10 +1856,12 @@ export class CoreGridElement extends HTMLElement {
 
   expandAllGroups() {
     this.#setAllGroupExpansion(true);
+    this.#emit('group-expand-all', {});
   }
 
   collapseAllGroups() {
     this.#setAllGroupExpansion(false);
+    this.#emit('group-collapse-all', {});
   }
 
   #setAllGroupExpansion(expanded) {
@@ -1779,8 +1879,58 @@ export class CoreGridElement extends HTMLElement {
     };
     collect(tree);
     this.state.groupExpansion = map;
+    this.#syncExpandedKeysToConfig();
     this.#updateVirtualRange();
     this.#paintRows();
+  }
+
+  getExpandedKeys() {
+    return Array.from(this.state.groupExpansion.entries())
+      .filter(([, expanded]) => expanded)
+      .map(([key]) => key);
+  }
+
+  setExpandedKeys(keys = []) {
+    if (!Array.isArray(keys)) return;
+    const next = new Map();
+    keys.filter(Boolean).forEach((key) => next.set(key, true));
+    this.state.groupExpansion = next;
+    this.#syncExpandedKeysToConfig();
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  expandToDepth(level = 1) {
+    if (!this.#isGroupingEnabled()) return;
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree)) return;
+    const target = Math.max(0, Number(level) || 0);
+    const map = new Map();
+    const visit = (nodes) => {
+      nodes.forEach((node) => {
+        if (!node || !node.__group) return;
+        if (node.totalRow) return;
+        map.set(node.key, (node.level ?? 0) < target);
+        visit(node.children || []);
+      });
+    };
+    visit(tree);
+    this.state.groupExpansion = map;
+    this.#syncExpandedKeysToConfig();
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  #syncExpandedKeysToConfig() {
+    const grouping = this.configManager.get().grouping || {};
+    if (grouping.persistent !== true) return;
+    const expandedKeys = this.getExpandedKeys();
+    this.configManager.update({
+      grouping: {
+        ...grouping,
+        expandedKeys
+      }
+    });
   }
 
   #paintRows() {
@@ -1874,6 +2024,11 @@ export class CoreGridElement extends HTMLElement {
     rowEl.className = `grid-row group-row level-${node.level}`;
     rowEl.style.height = `${this.configManager.get().rowHeight}px`;
     rowEl.dataset.groupKey = node.key;
+    // Accessibilité et focus
+    rowEl.tabIndex = 0;
+    rowEl.setAttribute('role', 'row');
+    rowEl.setAttribute('aria-level', String((node.level ?? 0) + 1));
+    rowEl.setAttribute('aria-expanded', String(this.#isGroupExpanded(node.key)));
     const expanded = this.#isGroupExpanded(node.key);
     rowEl.addEventListener('click', (event) => {
       if (event.target.closest('.group-caret')) {
@@ -1881,8 +2036,69 @@ export class CoreGridElement extends HTMLElement {
       }
       this.#toggleGroupNodeAnimated(node, !expanded);
     });
+    rowEl.addEventListener('keydown', (event) => {
+      const key = event.key;
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault();
+        this.#toggleGroupNodeAnimated(node, !this.#isGroupExpanded(node.key));
+        return;
+      }
+      if (key === 'ArrowRight') {
+        event.preventDefault();
+        this.#toggleGroupNodeAnimated(node, true);
+        return;
+      }
+      if (key === 'ArrowLeft') {
+        event.preventDefault();
+        this.#toggleGroupNodeAnimated(node, false);
+        return;
+      }
+      if (key === 'ArrowDown') {
+        event.preventDefault();
+        this.#focusAdjacentRow(rowEl, 'next');
+        return;
+      }
+      if (key === 'ArrowUp') {
+        event.preventDefault();
+        this.#focusAdjacentRow(rowEl, 'prev');
+      }
+    });
     const columns = this.#getOrderedColumns();
     const rightBoundary = this.state.pinBoundaries?.right;
+    // Ajoute une cellule de sélection pinnée alignée si activé
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const selection = this.configManager.get().selection || {};
+    const groupSelectEnabled = selectionEnabled && selection.mode === 'multi' && selection.groupBehavior === 'toggle-descendants';
+    if (groupSelectEnabled) {
+      const selCell = document.createElement('div');
+      selCell.className = 'grid-cell selection-cell pinned-left';
+      selCell.dataset.field = SELECTION_FIELD;
+      selCell.dataset.pinned = 'left';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'selection-checkbox';
+      const descendantRows = this.#getGroupLeafRows(node);
+      const total = descendantRows.length;
+      const selectedCount = descendantRows.reduce((acc, r) => acc + (this.selectionController.isSelected(r) ? 1 : 0), 0);
+      checkbox.checked = total > 0 && selectedCount === total;
+      checkbox.indeterminate = selectedCount > 0 && selectedCount < total;
+      checkbox.addEventListener('click', (event) => event.stopPropagation());
+      checkbox.addEventListener('change', () => {
+        const targetSelected = checkbox.checked;
+        this.selectionController.setRowsSelected(descendantRows, targetSelected);
+      });
+      selCell.appendChild(checkbox);
+      const width = this.#getSelectionColumnWidth();
+      selCell.style.flex = '0 0 auto';
+      selCell.style.width = `${width}px`;
+      selCell.style.minWidth = `${width}px`;
+      selCell.style.maxWidth = `${width}px`;
+      selCell.style.flexBasis = `${width}px`;
+      const offsets = this.state.pinnedOffsets.left || {};
+      selCell.style.left = `${offsets[SELECTION_FIELD] || 0}px`;
+      selCell.style.right = '';
+      rowEl.appendChild(selCell);
+    }
     columns.forEach((column, index) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell group-cell';
@@ -1895,7 +2111,18 @@ export class CoreGridElement extends HTMLElement {
         cell.appendChild(caret);
         const label = document.createElement('span');
         label.className = 'group-label';
-        label.textContent = `${node.label}: ${node.value} (${node.count})`;
+        const formatter = this.configManager.get().grouping?.groupLabelFormatter;
+        const defaultText = `${node.label}: ${node.value} (${node.count})`;
+        if (typeof formatter === 'function') {
+          const out = formatter({ node, aggregates: node.aggregates, level: node.level });
+          if (out instanceof Node) {
+            label.appendChild(out);
+          } else {
+            label.textContent = out ?? defaultText;
+          }
+        } else {
+          label.textContent = defaultText;
+        }
         cell.appendChild(label);
       } else if (node.aggregates && typeof node.aggregates[column.field] !== 'undefined' && node.aggregates[column.field] !== null) {
         const aggregateValue = node.aggregates[column.field];
@@ -1916,12 +2143,41 @@ export class CoreGridElement extends HTMLElement {
     button.type = 'button';
     button.className = 'group-caret';
     button.setAttribute('aria-label', expanded ? 'Réduire le groupe' : 'Développer le groupe');
+    button.setAttribute('aria-expanded', String(expanded));
     button.innerHTML = expanded ? '▾' : '▸';
     button.addEventListener('click', (event) => {
       event.stopPropagation();
       this.#toggleGroupNodeAnimated(node, !expanded);
     });
     return button;
+  }
+
+  #focusAdjacentRow(currentEl, direction = 'next') {
+    if (!currentEl) return;
+    let el = direction === 'next' ? currentEl.nextElementSibling : currentEl.previousElementSibling;
+    while (el) {
+      if (el.classList && el.classList.contains('grid-row')) {
+        el.focus();
+        return;
+      }
+      el = direction === 'next' ? el.nextElementSibling : el.previousElementSibling;
+    }
+  }
+
+  #getGroupLeafRows(node) {
+    const rows = [];
+    const walk = (n) => {
+      if (!n) return;
+      if (n.__leaf && n.row) {
+        rows.push(n.row);
+        return;
+      }
+      if (n.__group && Array.isArray(n.children)) {
+        n.children.forEach(walk);
+      }
+    };
+    walk(node);
+    return rows;
   }
 
   #decoratePinnedCell(cell, column, rightBoundary) {
@@ -2082,14 +2338,19 @@ export class CoreGridElement extends HTMLElement {
       const targetField = targetChip.dataset.field;
       const targetIndex = reduced.indexOf(targetField);
       if (targetIndex === -1) {
-        this.setGroupingColumns([...reduced, field]);
+        const next = [...reduced, field];
+        this.#emit('group-reorder', { order: next, moved: field, target: targetField, position: 'append' });
+        this.setGroupingColumns(next);
         return;
       }
       reduced.splice(targetIndex, 0, field);
+      this.#emit('group-reorder', { order: reduced, moved: field, target: targetField, position: 'before' });
       this.setGroupingColumns(reduced);
       return;
     }
-    this.setGroupingColumns([...reduced, field]);
+    const next = [...reduced, field];
+    this.#emit('group-reorder', { order: next, moved: field, target: null, position: 'append' });
+    this.setGroupingColumns(next);
   }
 
   #isColumnGroupable(field) {
