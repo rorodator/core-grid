@@ -527,5 +527,60 @@ describe('CoreGridElement', () => {
     await flush();
     expect(grid.shadowRoot.querySelector('.grid-root').dataset.detailDensity).toBe('relaxed');
   });
+
+  it('editing: starts on dblclick and commits on Enter', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({
+      columns: [{ field: 'name', headerName: 'Name' }],
+      data: [{ name: 'A' }],
+      edit: { enabled: true }
+    });
+    await flush();
+    const cell = grid.shadowRoot.querySelector('.grid-row .grid-cell');
+    cell.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+    await flush();
+    const input = grid.shadowRoot.querySelector('.grid-row .grid-cell.editing input');
+    expect(input).not.toBeNull();
+    input.value = 'AA';
+    const enter = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+    input.dispatchEvent(enter);
+    await flush();
+    const content = grid.shadowRoot.querySelector('.grid-row .grid-cell');
+    expect(content.textContent).toContain('AA');
+  });
+
+  it('editing: cancel on Escape emits cell-edit-cancel', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({ columns: [{ field: 'name' }], data: [{ name: 'A' }], edit: { enabled: true } });
+    await flush();
+    const cell = grid.shadowRoot.querySelector('.grid-row .grid-cell');
+    const cancelSpy = jest.fn();
+    grid.addEventListener('cell-edit-cancel', cancelSpy);
+    cell.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+    await flush();
+    const input = grid.shadowRoot.querySelector('.grid-row .grid-cell.editing input');
+    const esc = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
+    input.dispatchEvent(esc);
+    await flush();
+    expect(cancelSpy).toHaveBeenCalled();
+  });
+
+  it('editing: respects edit.enabled=false and column.editable=false', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({ columns: [{ field: 'name', editable: false }], data: [{ name: 'A' }], edit: { enabled: true } });
+    await flush();
+    const cell = grid.shadowRoot.querySelector('.grid-row .grid-cell');
+    cell.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+    await flush();
+    expect(grid.shadowRoot.querySelector('.grid-row .grid-cell.editing input')).toBeNull();
+    grid.updateConfig({ edit: { enabled: false } });
+    await flush();
+    cell.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+    await flush();
+    expect(grid.shadowRoot.querySelector('.grid-row .grid-cell.editing input')).toBeNull();
+  });
 });
 

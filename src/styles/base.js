@@ -535,6 +535,21 @@ export const baseStyles = `
   border-radius: var(--core-grid-detail-radius);
   padding: var(--core-grid-detail-padding);
 }
+.grid-cell.detail-with-caret {
+  display: flex;
+  align-items: center;
+  padding-left: 0;
+}
+.grid-cell .detail-caret.inline {
+  position: static;
+  margin: 0 6px 0 0;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .grid-root[data-detail-density="compact"] .detail-row .detail-container {
   padding: calc(var(--core-grid-detail-padding) * 0.5);
 }

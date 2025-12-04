@@ -148,6 +148,10 @@ export class ConfigManager {
       this.config.pagination.totalRows = data.length;
     }
     this.config.selection = this.config.selection || { mode: 'single' };
+    // Edit config
+    this.config.edit = this.config.edit || {};
+    this.config.edit.enabled = this.config.edit.enabled !== false;
+    this.config.edit.mode = this.config.edit.mode === 'controlled' ? 'controlled' : 'managed';
     // Normalize master/detail configuration (Step 1)
     const detail = this.config.detail || {};
     detail.enabled = detail.enabled === true;

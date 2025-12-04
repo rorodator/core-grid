@@ -39,6 +39,8 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 - `demo/index.html` : démo complète client/server. Lancez `npm run dev` (qui écrit aussi dans `dist/`) ou `npm run build` avant d’ouvrir le fichier directement.
 - `index.html` : page minimale. Nécessite également la présence du bundle dans `dist/` (via `npm run build`).
 - `demo/grouping.html` : démo dédiée au regroupement multi-niveaux et aux agrégations.
+- `demo/master-detail.html` : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).
+- `demo/editing.html` : démo dédiée à l’édition inline et aux éditeurs extensibles.
 
 ## Modes supportés
 
@@ -245,4 +247,91 @@ grid.export({ type: 'csv', scope: 'all' });
 - Démo: `demo/master-detail.html`
   - Toggles: caret/caret column, row checkboxes, singleOpen, persistent, async renderer, animations, densité.
   - Persistance localStorage (exemple): réouverture automatique si `persistent = ON`.
+
+## Édition inline
+
+- Déclencheurs:
+  - Double‑clic sur une cellule; F2/Enter depuis la cellule focus
+  - Escape annule; Enter valide; Tab/Shift+Tab valide et navigue
+- Configuration:
+  - Global: `edit.enabled` (défaut: true)
+  - Colonne: `column.editable` (défaut: true)
+- Événements:
+  - `cell-edit-start` ({ rowIndex, field, value })
+  - `cell-edit-cancel` ({ rowIndex, field, value })
+  - `cell-edited` ({ rowIndex, field, value }) (mode géré: mutation immédiate)
+  - `cell-edit-request` ({ rowIndex, field, value }) (mode contrôlé: à confirmer côté app)
+- Contrôlé (server‑side):
+  - Passez `edit.mode: 'controlled'` (global) ou `column.editMode: 'controlled'` (local). La grille n’écrit pas; elle émet `cell-edit-request` avec `commit()` et `reject(reason?)` dans le payload.
+  - Exemple:
+```js
+grid.updateConfig({ edit: { mode: 'controlled' } });
+grid.addEventListener('cell-edit-request', async (e) => {
+  const { rowIndex, field, value, commit, reject } = e.detail;
+  try {
+    await api.save({ rowIndex, field, value });
+    commit(); // mutation + repaint + cell-edited
+  } catch (err) {
+    reject(String(err)); // cell-edit-cancel + repaint
+  }
+});
+```
+- Repaint:
+  - `grid.repaint()` force un repaint des lignes visibles (utile si vous contrôlez la mutation en externe).
+- Navigation:
+  - Enter/Tab déplacent à la prochaine cellule éditable (bouclage sur ligne/ligne suivante). La logique saute les colonnes `editable: false`.
+
+### Éditeurs de cellule (extensible)
+
+- Deux chemins possibles pour définir l’éditeur d’une colonne:
+  1) `column.editRenderer(ctx)` (override local) retourne un HTMLElement à insérer pour l’édition
+  2) `column.editor = 'text'|'select'|'<typeCustom>'` + `column.editorParams = {...}` (via un registre global)
+
+- Registre global d’éditeurs:
+  - Enregistrer un type: `grid.registerEditor('myEditor', (ctx) => HTMLElement)`
+  - Résolution par ordre: `column.editRenderer` > `editorRegistry.get(column.editor)` > éditeur par défaut `'text'`
+
+- Signature `ctx` passée à l’éditeur:
+```
+{
+  row, column, value, rowIndex,
+  params,          // column.editorParams (ex: options pour select, textType pour text…)
+  commit({ value, navigate? }),  // commit la valeur ; navigate = { tab: boolean, shift: boolean } optionnel
+  cancel(),        // annule l’édition (Escape)
+  grid             // référence de la grille
+}
+```
+
+- Éditeurs par défaut fournis:
+  - `text` (Enter/Escape/Tab gérés, blur commit)
+    - Contraintes: `editorParams.textType = 'any'|'number'|'integer'|'custom'`
+    - Validation custom: `editorParams.validate(value) => true|false`
+    - Parse custom: `editorParams.parse(value) => any`
+    - Optionnel: `editorParams.inputType` (pour type HTML de l’input)
+  - `select` (liste fermée)
+    - Options: `editorParams.options = Array<string | { value, label? }>`
+
+- Exemples:
+```js
+// Select simple
+{ field: 'status', headerName: 'Status', editable: true, editor: 'select', editorParams: { options: ['New','In Progress','Done'] } }
+
+// Text entier
+{ field: 'qty', headerName: 'Qty', editable: true, editor: 'text', editorParams: { textType: 'integer' } }
+
+// Éditeur custom enregistré globalement
+grid.registerEditor('priority', ({ value, commit, cancel }) => {
+  const el = document.createElement('select');
+  ['Low','Medium','High'].forEach(v => {
+    const o = document.createElement('option'); o.value=v; o.textContent=v; el.appendChild(o);
+  });
+  el.value = value ?? 'Medium';
+  el.addEventListener('change', () => commit({ value: el.value }));
+  el.addEventListener('keydown', (e) => { if (e.key==='Escape') cancel(); if (e.key==='Enter') commit({ value: el.value }); });
+  setTimeout(() => el.focus(), 0);
+  return el;
+});
+// Colonne qui l’utilise
+{ field: 'priority', headerName: 'Priority', editable: true, editor: 'priority' }
+```
 

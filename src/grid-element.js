@@ -7,6 +7,7 @@ import { computeVirtualRange, getOffsetStyle } from './services/virtual-scroll.j
 import { exportData } from './services/export-service.js';
 import { FilterRendererRegistry, FilterOperatorRegistry, registerDefaultFilterRenderers } from './services/filter-registry.js';
 import { baseStyles } from './styles/base.js';
+import { EditorRegistry, registerDefaultEditors } from './services/editor-registry.js';
 import { cloneValue } from './utils/object.js';
 import { hasFilterValue } from './utils/filter-utils.js';
 
@@ -83,6 +84,8 @@ export class CoreGridElement extends HTMLElement {
       configManager: this.configManager,
       dispatch: (event, detail) => this.#emit(event, detail)
     });
+    this.editorRegistry = new EditorRegistry();
+    registerDefaultEditors(this.editorRegistry);
 
     this.state = {
       virtualRange: { startIndex: 0, endIndex: 0 },
@@ -342,6 +345,18 @@ export class CoreGridElement extends HTMLElement {
     this.configManager.updateTheme(tokens);
     this.#applyTheme(tokens);
     this.#render();
+  }
+
+  /** Registers a custom cell editor. */
+  registerEditor(type, renderer) {
+    this.editorRegistry.register(type, renderer);
+  }
+
+  /** Forces a repaint of visible rows. */
+  repaint() {
+    this.#updateVirtualRange();
+    this.#paintRows();
+    this.#renderDiagnostics();
   }
 
   enableDebug(enable = true) {
@@ -2436,6 +2451,9 @@ export class CoreGridElement extends HTMLElement {
       rowEl.classList.add('selected');
     }
     rowEl.addEventListener('click', (event) => {
+      // Ignore click bubbling from active editors to avoid repaint/closing select
+      if (event.target?.closest?.('.grid-cell.editing')) return;
+      if (event.target?.closest?.('input,select,textarea,button')) return;
       this.selectionController.selectRow(row, { additive: event.metaKey || event.ctrlKey });
       const detail = this.configManager.get().detail || {};
       if (detail.enabled && detail.openOnRowClick) {
@@ -2470,7 +2488,9 @@ export class CoreGridElement extends HTMLElement {
       }
       if (isFirstCell) {
         const detail = this.configManager.get().detail || {};
-        if (detail.enabled && detail.showCaret && !detail.caretColumn) {
+        // compute editing state early to avoid rendering inline caret while editing
+        const isEditingThis = this.state.editing && this.state.editing.rowIndex === rowIndex && this.state.editing.field === column.field;
+        if (detail.enabled && detail.showCaret && !detail.caretColumn && !isEditingThis) {
           const key = this.selectionController.getKey(row);
           const expanded = this.isDetailOpen(key);
           const caret = document.createElement('button');
@@ -2509,6 +2529,9 @@ export class CoreGridElement extends HTMLElement {
               caret.focus();
             }
           });
+          // inline caret: position absolute with reserved padding
+          cell.classList.add('detail-with-caret');
+          caret.classList.add('inline');
           cell.appendChild(caret);
         }
         isFirstCell = false;
@@ -2517,20 +2540,59 @@ export class CoreGridElement extends HTMLElement {
       const editing = this.state.editing && this.state.editing.rowIndex === rowIndex && this.state.editing.field === column.field;
       if (editing) {
         cell.classList.add('editing');
-        const input = document.createElement('input');
-        input.value = value ?? '';
-        input.addEventListener('blur', () => this.#commitEdit(rowIndex, column.field, input.value));
-        input.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter') {
-            this.#commitEdit(rowIndex, column.field, input.value);
+        const commit = ({ value: nextValue, navigate } = {}) => {
+          this.#commitEdit(rowIndex, column.field, nextValue);
+          if (navigate) {
+            this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
           }
-          if (event.key === 'Escape') {
-            this.state.editing = null;
-            this.#paintRows();
+        };
+        const cancel = () => {
+          this.#emit('cell-edit-cancel', { rowIndex, field: column.field, value });
+          this.state.editing = null;
+          this.#paintRows();
+        };
+        // 1) Column-level editRenderer override
+        if (typeof column.editRenderer === 'function') {
+          const editorEl = column.editRenderer({
+            row,
+            column,
+            value,
+            rowIndex,
+            params: column.editorParams || {},
+            commit,
+            cancel,
+            grid: this
+          });
+          if (editorEl instanceof Node) {
+            cell.appendChild(editorEl);
+            setTimeout(() => editorEl.focus?.(), 0);
+            rowEl.appendChild(cell);
+            return rowEl;
           }
+        }
+        // 2) Resolve editor from registry or fallback to 'text'
+        const type = column.editor || 'text';
+        const renderer = this.editorRegistry.get(type);
+        const editorEl = renderer({
+          row,
+          column,
+          value,
+          rowIndex,
+          params: column.editorParams || {},
+          commit,
+          cancel,
+          grid: this
         });
-        cell.appendChild(input);
-        setTimeout(() => input.focus(), 0);
+        if (editorEl instanceof Node) {
+          cell.appendChild(editorEl);
+        } else {
+          // safety fallback
+          const fallback = document.createElement('input');
+          fallback.value = value ?? '';
+          fallback.addEventListener('blur', () => commit({ value: fallback.value }));
+          cell.appendChild(fallback);
+          setTimeout(() => fallback.focus(), 0);
+        }
       } else {
         const content = this.#renderCellContent({ row, column, value, rowIndex });
         if (content instanceof Node) {
@@ -2538,12 +2600,24 @@ export class CoreGridElement extends HTMLElement {
         } else {
           cell.appendChild(document.createTextNode(content ?? ''));
         }
+        const startEdit = () => {
+          if (!this.#isCellEditable(column)) return;
+          this.#emit('cell-edit-start', { rowIndex, field: column.field, value });
+          this.state.editing = { rowIndex, field: column.field };
+          this.#paintRows();
+        };
         cell.addEventListener('dblclick', (event) => {
           if (event.target && event.target.closest && event.target.closest('.detail-caret')) {
             return;
           }
-          this.state.editing = { rowIndex, field: column.field };
-          this.#paintRows();
+          startEdit();
+        });
+        cell.tabIndex = 0;
+        cell.addEventListener('keydown', (ev) => {
+          if (ev.key === 'F2' || ev.key === 'Enter') {
+            ev.preventDefault();
+            startEdit();
+          }
         });
       }
       rowEl.appendChild(cell);
@@ -2959,12 +3033,66 @@ export class CoreGridElement extends HTMLElement {
 
   #commitEdit(rowIndex, field, value) {
     this.state.editing = null;
-    if (this.configManager.get().dataMode === 'controlled') {
-      this.#emit('cell-edit-request', { rowIndex, field, value });
+    const column = (this.configManager.getColumns() || []).find((c) => c.field === field) || {};
+    if (this.#isEditControlled(column)) {
+      const commit = () => {
+        // apply mutation then emit edited
+        this.dataController.updateCell(rowIndex, field, value);
+        this.#emit('cell-edited', { rowIndex, field, value });
+        this.repaint();
+      };
+      const reject = (reason) => {
+        this.#emit('cell-edit-cancel', { rowIndex, field, value, reason });
+        this.repaint();
+      };
+      this.#emit('cell-edit-request', { rowIndex, field, value, commit, reject, row: this.dataController.getRow?.(rowIndex) });
       return;
     }
+    // managed: apply immediately
     this.dataController.updateCell(rowIndex, field, value);
     this.#emit('cell-edited', { rowIndex, field, value });
+    this.#paintRows();
+  }
+
+  #isCellEditable(column) {
+    const edit = this.configManager.get().edit || {};
+    const enabled = edit.enabled !== false;
+    const colEditable = column.editable !== false;
+    return enabled && colEditable;
+  }
+
+  #isEditControlled(column) {
+    const globalMode = this.configManager.get().edit?.mode === 'controlled';
+    const colMode = column && typeof column.editMode === 'string' ? column.editMode : null;
+    const mode = colMode || (globalMode ? 'controlled' : 'managed');
+    return mode === 'controlled';
+  }
+
+  #navigateAfterCommit(rowIndex, colIndex, { tab, shift }) {
+    const columns = this.#getOrderedColumns();
+    const isEditable = (col) => this.#isCellEditable(col);
+    let nextRow = rowIndex;
+    let nextCol = colIndex;
+    const delta = tab ? (shift ? -1 : 1) : 1;
+    // search next editable cell
+    for (let i = 0; i < columns.length * 2; i += 1) {
+      nextCol += delta;
+      if (nextCol >= columns.length) {
+        nextCol = 0;
+        nextRow += 1;
+      } else if (nextCol < 0) {
+        nextCol = columns.length - 1;
+        nextRow -= 1;
+      }
+      if (nextRow < 0) break;
+      const col = columns[nextCol];
+      if (col && isEditable(col)) {
+        this.state.editing = { rowIndex: nextRow, field: col.field };
+        this.#paintRows();
+        return;
+      }
+    }
+    // no next editable cell; just repaint
     this.#paintRows();
   }
 
