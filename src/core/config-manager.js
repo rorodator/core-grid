@@ -148,6 +148,45 @@ export class ConfigManager {
       this.config.pagination.totalRows = data.length;
     }
     this.config.selection = this.config.selection || { mode: 'single' };
+    // Normalize master/detail configuration (Step 1)
+    const detail = this.config.detail || {};
+    detail.enabled = detail.enabled === true;
+    detail.openOnRowClick = detail.openOnRowClick === true;
+    detail.showCaret = detail.showCaret === true;
+    // Allow 'auto' or fixed height; default to main rowHeight
+    if (detail.rowHeight === 'auto') {
+      detail.rowHeight = 'auto';
+    } else {
+      detail.rowHeight = this.config.rowHeight;
+    }
+    detail.singleOpen = detail.singleOpen === true;
+    detail.persistent = detail.persistent === true;
+    detail.animated = detail.animated !== false;
+    detail.caretColumn = detail.caretColumn === true;
+    detail.caretAffectsSelection = detail.caretAffectsSelection === true;
+    // Interop grouping
+    const onGroups = detail.onGroups;
+    detail.onGroups = onGroups === 'none' || onGroups === 'group-only' ? onGroups : 'leaf-only';
+    // Max open
+    detail.maxOpen = typeof detail.maxOpen === 'number' && detail.maxOpen > 0 ? Math.floor(detail.maxOpen) : 0;
+    // Export/print
+    const de = detail.export;
+    detail.export = de === 'text' || de === 'html' ? de : 'none';
+    if (typeof detail.exportExtractor !== 'function') {
+      detail.exportExtractor = null;
+    }
+    // Density
+    const dens = detail.density;
+    detail.density = dens === 'compact' || dens === 'relaxed' ? dens : 'normal';
+    if (!Array.isArray(detail.openKeys)) {
+      detail.openKeys = [];
+    } else {
+      detail.openKeys = detail.openKeys.filter((k) => k !== undefined && k !== null);
+    }
+    if (typeof detail.renderer !== 'function') {
+      detail.renderer = null;
+    }
+    this.config.detail = detail;
     const grouping = this.config.grouping || { enabled: false };
     grouping.columns = Array.isArray(grouping.columns) ? grouping.columns.filter(Boolean) : [];
     grouping.mode = grouping.mode === 'controlled' ? 'controlled' : 'managed';

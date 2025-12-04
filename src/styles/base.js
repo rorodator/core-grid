@@ -38,6 +38,13 @@ export const baseStyles = `
   --core-grid-font-size: 13px;
   --core-grid-pinned-left-width: 0px;
   --core-grid-pinned-right-width: 0px;
+  /* Detail tokens */
+  --core-grid-detail-bg: transparent;
+  --core-grid-detail-border: transparent;
+  --core-grid-detail-radius: 0px;
+  --core-grid-detail-padding: 0px;
+  --core-grid-detail-skeleton-color: rgba(128,128,128,0.18);
+  --core-grid-detail-skeleton-radius: 4px;
   display: block;
   font-family: var(--core-grid-font-family);
   color: var(--core-grid-header-color);
@@ -503,10 +510,66 @@ export const baseStyles = `
   color: var(--core-grid-group-caret-color);
 }
 
+.detail-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--core-grid-group-caret-color);
+  cursor: pointer;
+  padding: 0;
+}
+/* Glyph is provided by JS (textContent) to avoid double-render with ::before */
+
 .group-label {
   font-weight: 600;
   color: var(--core-grid-group-label-color);
 }
+.detail-row .detail-container {
+  background: var(--core-grid-detail-bg);
+  border: 1px solid var(--core-grid-detail-border);
+  border-radius: var(--core-grid-detail-radius);
+  padding: var(--core-grid-detail-padding);
+}
+.grid-root[data-detail-density="compact"] .detail-row .detail-container {
+  padding: calc(var(--core-grid-detail-padding) * 0.5);
+}
+.grid-root[data-detail-density="relaxed"] .detail-row .detail-container {
+  padding: calc(var(--core-grid-detail-padding) * 1.5);
+}
+.detail-row.detail-fade-in {
+  animation: core-grid-detail-fade-in var(--core-grid-detail-anim-in, 200ms) ease-out;
+}
+.detail-row.detail-fade-out {
+  animation: core-grid-detail-fade-out var(--core-grid-detail-anim-out, 160ms) ease-in forwards;
+}
+@keyframes core-grid-detail-fade-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes core-grid-detail-fade-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-2px); }
+}
+
+/* Detail skeleton */
+.detail-skeleton {
+  display: grid;
+  grid-template-rows: repeat(3, auto);
+  gap: 6px;
+}
+.detail-skeleton .line {
+  height: 10px;
+  background: var(--core-grid-detail-skeleton-color);
+  border-radius: var(--core-grid-detail-skeleton-radius);
+}
+.detail-skeleton .line.wide { width: 80%; }
+.detail-skeleton .line.mid { width: 60%; }
+.detail-skeleton .line.narrow { width: 40%; }
 .row-fade-in {
   animation: core-grid-row-fade-in 0.26s ease-out;
 }

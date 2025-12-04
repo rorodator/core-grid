@@ -485,5 +485,47 @@ describe('CoreGridElement', () => {
     const headerCell = grid.shadowRoot.querySelector('.grid-header-cell');
     expect(headerCell.style.width).toBe('200px');
   });
+
+  it('master/detail: batch open/close/toggle and getOpenDetailKeys', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    const data = Array.from({ length: 5 }).map((_, i) => ({ id: String(i + 1), name: `R${i + 1}` }));
+    grid.setConfig({
+      columns: [{ field: 'name', headerName: 'Name' }],
+      data,
+      detail: { enabled: true, rowHeight: 36, showCaret: false }
+    });
+    await flush();
+    // open/toggle/close via batch
+    grid.openDetails(['1', '2']);
+    expect(new Set(grid.getOpenDetailKeys())).toEqual(new Set(['1', '2']));
+    grid.toggleDetails(['2', '3']); // closes 2, opens 3
+    expect(new Set(grid.getOpenDetailKeys())).toEqual(new Set(['1', '3']));
+    grid.closeDetails('1');
+    expect(grid.getOpenDetailKeys()).toEqual(['3']);
+  });
+
+  it('master/detail: respects maxOpen with LRU', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    const data = Array.from({ length: 4 }).map((_, i) => ({ id: String(i + 1), name: `R${i + 1}` }));
+    grid.setConfig({ columns: [{ field: 'name' }], data, detail: { enabled: true, rowHeight: 36, maxOpen: 2 } });
+    await flush();
+    grid.openDetails(['1', '2']);
+    expect(new Set(grid.getOpenDetailKeys())).toEqual(new Set(['1', '2']));
+    grid.openDetails(['3']); // should close LRU '1'
+    expect(new Set(grid.getOpenDetailKeys())).toEqual(new Set(['2', '3']));
+  });
+
+  it('master/detail: sets density data attribute', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({ columns: [{ field: 'name' }], data: [{ name: 'A' }], detail: { enabled: true, density: 'compact' } });
+    await flush();
+    expect(grid.shadowRoot.querySelector('.grid-root').dataset.detailDensity).toBe('compact');
+    grid.updateConfig({ detail: { ...grid.configManager.get().detail, density: 'relaxed' } });
+    await flush();
+    expect(grid.shadowRoot.querySelector('.grid-root').dataset.detailDensity).toBe('relaxed');
+  });
 });
 

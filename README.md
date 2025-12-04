@@ -189,3 +189,60 @@ grid.registerRenderer('filter', 'sector-select', ({ currentValue, params, apply,
 
 La roadmap inclut grouping, accessibilité avancée et presets mobiles.
 
+## Master/Detail
+
+- Config:
+  - `detail.enabled: boolean`
+  - `detail.rowHeight: number|'auto'` (auto = mesure DOM + virtualisation adaptative)
+  - `detail.renderer(ctx): HTMLElement|string|Promise<HTMLElement|string>` (support async)
+    - `ctx = { row, rowIndex, columns, container, grid }`
+  - `detail.showCaret: boolean` (affiche un caret d’ouverture par ligne)
+  - `detail.caretColumn: boolean` (met le caret dans une colonne dédiée, épinglée à gauche)
+  - `detail.caretAffectsSelection: boolean` (si false, le caret n’affecte jamais la sélection)
+  - `detail.singleOpen: boolean` (n’autorise qu’un détail ouvert à la fois)
+  - `detail.persistent: boolean` + `detail.openKeys: string[]` (persistance des détails ouverts)
+  - `detail.onGroups: 'none'|'group-only'|'leaf-only'` (interop grouping)
+  - `detail.maxOpen: number` (quota ouvertures simultanées; fermeture LRU au-delà du quota)
+  - `detail.animated: boolean` (animations ON/OFF)
+  - `detail.density: 'compact'|'normal'|'relaxed'`
+  - Export/print (préparation)
+    - `detail.export = 'none'|'text'|'html'` (défaut: 'none'). Si activé, une colonne synthétique "Detail" est ajoutée à l’export (scopes non-groupés) et alimentée par:
+      1) `detail.exportExtractor({ row, key, html, mode })` si fourni (prioritaire)
+      2) Le cache HTML du rendu détail (si disponible)
+      3) Fallback vide
+    - `detail.export = 'text'`: extrait un texte brut (balises retirées) ; `detail.export = 'html'`: exporte l’HTML cache.
+    - Exemple:
+```js
+grid.updateConfig({
+  detail: {
+    ...grid.configManager.get().detail,
+    export: 'text',
+    exportExtractor: ({ row, html }) => row.notes || html?.replace(/<[^>]*>/g, '') || ''
+  }
+});
+grid.export({ type: 'csv', scope: 'all' });
+```
+
+- API runtime:
+  - `openRowDetail(key)`, `closeRowDetail(key)`, `toggleRowDetail(key)`, `isDetailOpen(key)`
+  - `openDetails(keys)`, `closeDetails(keys)`, `toggleDetails(keys)`
+  - `getOpenDetailKeys()`, `invalidateDetail(key)`
+  - `setDetailRenderer(fn)` (switch sync/async à chaud)
+
+- Événements:
+  - `detail-open` / `detail-close` ({ key, rowIndex })
+  - `detail-openkeys-change` ({ openKeys })
+  - `detail-rendered` ({ key, rowIndex, height })
+  - `detail-resize` ({ key, rowIndex, height })
+  - `detail-loading` ({ key, rowIndex })
+  - `detail-error` ({ key, rowIndex, error })
+
+- Thème (tokens CSS):
+  - `--core-grid-detail-bg`, `--core-grid-detail-border`, `--core-grid-detail-radius`, `--core-grid-detail-padding`
+  - `--core-grid-detail-skeleton-color`, `--core-grid-detail-skeleton-radius`
+  - `--core-grid-detail-anim-in`, `--core-grid-detail-anim-out`
+
+- Démo: `demo/master-detail.html`
+  - Toggles: caret/caret column, row checkboxes, singleOpen, persistent, async renderer, animations, densité.
+  - Persistance localStorage (exemple): réouverture automatique si `persistent = ON`.
+

@@ -102,8 +102,13 @@ export class CoreGridElement extends HTMLElement {
       activeExportMenu: null,
       verticalScrollbarWidth: 0,
       groupExpansion: new Map(),
-      groupSignature: null
+      groupSignature: null,
+      detailOpen: new Set(),
+      detailHeights: new Map(),
+      detailObservers: new Map(),
+      detailRaf: null
     };
+    this.state.detailOpenOrder = [];
     this.columnDragLocked = false;
     this.handleWindowResize = () => {
       this.#applyPinnedOffsets();
@@ -162,6 +167,9 @@ export class CoreGridElement extends HTMLElement {
     this.#resetPinState();
     this.configManager.replace(config);
     this.#applyTheme(this.configManager.get().theme);
+    // Initialize detail open state from config if provided
+    const initOpen = (this.configManager.get().detail?.openKeys) || [];
+    this.state.detailOpen = new Set(initOpen);
     if (Array.isArray(config.data)) {
       this.dataController.setRows(config.data, { controlled: config.dataMode === 'controlled' });
     }
@@ -210,6 +218,10 @@ export class CoreGridElement extends HTMLElement {
     }
     if (partial.theme) {
       this.#applyTheme(partial.theme);
+    }
+    // Apply detail openKeys from config if provided
+    if (partial.detail && Array.isArray(partial.detail.openKeys)) {
+      this.state.detailOpen = new Set(partial.detail.openKeys.filter((k) => k !== undefined && k !== null));
     }
     this.#render();
   }
@@ -380,6 +392,197 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
+   * Opens the detail row for the given key.
+   * @param {string|number} key
+   * @param {object} [row]
+   * @param {number} [rowIndex]
+   */
+  openRowDetail(key, row, rowIndex) {
+    if (key === undefined || key === null) return;
+    const detail = this.configManager.get().detail || {};
+    if (!detail.enabled) return;
+    // Respect onGroups: only allow on leaf rows unless 'group-only'
+    if (this.#isGroupingEnabled() && detail.onGroups === 'group-only') {
+      // opening a data row is not allowed in group-only mode
+      if (row && !row.__group) return;
+    }
+    // singleOpen: close others
+    if (detail.singleOpen && this.state.detailOpen.size) {
+      for (const k of Array.from(this.state.detailOpen)) {
+        if (k !== key) {
+          this.closeRowDetail(k);
+        }
+      }
+    }
+    if (!this.state.detailOpen.has(key)) {
+      this.state.detailOpen.add(key);
+      // LRU: track open order
+      const idx = this.state.detailOpenOrder.indexOf(key);
+      if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
+      this.state.detailOpenOrder.push(key);
+      // Enforce maxOpen
+      const max = this.configManager.get().detail?.maxOpen || 0;
+      while (max > 0 && this.state.detailOpenOrder.length > max) {
+        const oldest = this.state.detailOpenOrder.shift();
+        if (oldest != null && oldest !== key) {
+          this.closeRowDetail(oldest);
+        }
+      }
+      // persist open keys if requested (do it BEFORE emitting so listeners see latest)
+      this.#syncDetailOpenKeysToConfig();
+      this.#emit('detail-open', { key, rowIndex });
+      this.#updateVirtualRange();
+      this.#paintRows();
+      // animate fade-in if enabled
+      if (detail.animated !== false) {
+        const el = this.$?.virtual?.querySelector?.(`.detail-row`);
+        if (el) {
+          el.classList.add('detail-fade-in');
+          setTimeout(() => el.classList.remove('detail-fade-in'), 220);
+        }
+      }
+    }
+  }
+
+  /**
+   * Closes the detail row for the given key.
+   * @param {string|number} key
+   * @param {object} [row]
+   * @param {number} [rowIndex]
+   */
+  closeRowDetail(key, row, rowIndex) {
+    if (key === undefined || key === null) return;
+    const detail = this.configManager.get().detail || {};
+    if (!detail.enabled) return;
+    if (this.state.detailOpen.has(key)) {
+      // animated close: fade-out then remove
+      if (detail.animated !== false) {
+        const container = this.$?.virtual;
+        const detailEl = container?.querySelector?.(`.detail-row`);
+        if (detailEl) {
+          detailEl.classList.add('detail-fade-out');
+          setTimeout(() => {
+            this.state.detailOpen.delete(key);
+            const idx = this.state.detailOpenOrder.indexOf(key);
+            if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
+            // Cleanup measured height and observer
+            this.state.detailHeights.delete(key);
+            if (this.state.detailContent) this.state.detailContent.delete(key);
+            if (this.state.detailRaf) {
+              cancelAnimationFrame(this.state.detailRaf);
+              this.state.detailRaf = null;
+            }
+            const obs = this.state.detailObservers.get(key);
+            if (obs && typeof obs.disconnect === 'function') {
+              obs.disconnect();
+            }
+            this.state.detailObservers.delete(key);
+            // persist first so listeners get latest state
+            this.#syncDetailOpenKeysToConfig();
+            this.#emit('detail-close', { key, rowIndex });
+            this.#updateVirtualRange();
+            this.#paintRows();
+          }, 180);
+          return;
+        }
+      }
+      this.state.detailOpen.delete(key);
+      const idx = this.state.detailOpenOrder.indexOf(key);
+      if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
+      // Cleanup measured height and observer
+      this.state.detailHeights.delete(key);
+      if (this.state.detailContent) this.state.detailContent.delete(key);
+      if (this.state.detailRaf) {
+        cancelAnimationFrame(this.state.detailRaf);
+        this.state.detailRaf = null;
+      }
+      const obs = this.state.detailObservers.get(key);
+      if (obs && typeof obs.disconnect === 'function') {
+        obs.disconnect();
+      }
+      this.state.detailObservers.delete(key);
+      // persist first so listeners get latest state
+      this.#syncDetailOpenKeysToConfig();
+      this.#emit('detail-close', { key, rowIndex });
+      this.#updateVirtualRange();
+      this.#paintRows();
+    }
+  }
+
+  /**
+   * Toggles the detail row for the given key.
+   * @param {string|number} key
+   * @param {object} [row]
+   * @param {number} [rowIndex]
+   */
+  toggleRowDetail(key, row, rowIndex) {
+    if (this.isDetailOpen(key)) {
+      this.closeRowDetail(key, row, rowIndex);
+    } else {
+      this.openRowDetail(key, row, rowIndex);
+    }
+  }
+
+  /** Returns whether the detail row for `key` is currently open. */
+  isDetailOpen(key) {
+    return this.state.detailOpen.has(key);
+  }
+
+  /** Sets the master/detail renderer function at runtime. */
+  setDetailRenderer(renderer) {
+    const detail = this.configManager.get().detail || {};
+    this.updateConfig({ detail: { ...detail, renderer: typeof renderer === 'function' ? renderer : null } });
+  }
+
+  /** Closes all open detail rows. */
+  closeAllDetails() {
+    if (!this.state.detailOpen.size) return;
+    this.state.detailOpen.clear();
+    this.state.detailOpenOrder = [];
+    this.#updateVirtualRange();
+    this.#paintRows();
+    this.#syncDetailOpenKeysToConfig();
+  }
+
+  /** Invalidates cached height for a given detail key and remeasures if visible. */
+  invalidateDetail(key) {
+    if (key === undefined || key === null) return;
+    this.state.detailHeights.delete(key);
+    if (this.state.detailContent) this.state.detailContent.delete(key);
+    // if visible, re-render detail area to trigger measurement
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  /** Batch open details by keys. */
+  openDetails(keys = []) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    list.forEach((k) => this.openRowDetail(k));
+  }
+  /** Batch close details by keys. */
+  closeDetails(keys = []) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    list.forEach((k) => this.closeRowDetail(k));
+  }
+  /** Batch toggle details by keys. */
+  toggleDetails(keys = []) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    list.forEach((k) => this.toggleRowDetail(k));
+  }
+  /** Returns current open detail keys. */
+  getOpenDetailKeys() {
+    return Array.from(this.state.detailOpen);
+  }
+
+  #syncDetailOpenKeysToConfig() {
+    const detail = this.configManager.get().detail || {};
+    if (detail.persistent !== true) return;
+    const openKeys = Array.from(this.state.detailOpen);
+    this.configManager.update({ detail: { ...detail, openKeys } });
+    this.#emit('detail-openkeys-change', { openKeys });
+  }
+
+  /**
   * Exports data as CSV/XLS.
   * Supported scopes: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped'
    * @param {{ type?: 'csv'|'xls', scope?: string, includeAggregates?: boolean, includeTotals?: boolean }} options
@@ -390,8 +593,21 @@ export class CoreGridElement extends HTMLElement {
       exportData({ rows, columns, ...options });
       return;
     }
-    const rows = this.#resolveExportRows(options.scope);
-    const columns = this.configManager.getColumns();
+    let rows = this.#resolveExportRows(options.scope);
+    let columns = this.configManager.getColumns();
+    // Detail export integration (non-grouped): append synthetic column if requested
+    const detailCfg = this.configManager.get().detail || {};
+    const wantDetail = detailCfg.export && detailCfg.export !== 'none';
+    if (wantDetail) {
+      const detailField = '__core_detail__';
+      const detailHeader = 'Detail';
+      const withDetail = rows.map((row) => {
+        const value = this.#getDetailExportValue(row, detailCfg.export);
+        return { ...row, [detailField]: value };
+      });
+      rows = withDetail;
+      columns = [...columns, { field: detailField, headerName: detailHeader }];
+    }
     exportData({ rows, columns, ...options });
   }
 
@@ -413,6 +629,28 @@ export class CoreGridElement extends HTMLElement {
       return displayedRows.filter((row) => selectedKeys.has(keyFor(row)));
     }
     return allRows;
+  }
+
+  #getDetailExportValue(row, mode) {
+    try {
+      const detailCfg = this.configManager.get().detail || {};
+      const key = this.selectionController.getKey(row);
+      // Prefer explicit extractor if provided
+      if (typeof detailCfg.exportExtractor === 'function') {
+        // Provide cached html if available
+        const html = this.state.detailContent?.get?.(key) || '';
+        const out = detailCfg.exportExtractor({ row, key, html, mode });
+        return out == null ? '' : String(out);
+      }
+      // Fallback: use cached rendered HTML if any
+      const html = this.state.detailContent?.get?.(key) || '';
+      if (!html) return '';
+      if (mode === 'html') return html;
+      // strip tags for text mode
+      return String(html).replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim();
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -1261,6 +1499,9 @@ export class CoreGridElement extends HTMLElement {
     const autoResize = this.configManager.get().columnAutoResize !== false;
     this.$.root.dataset.autoResize = autoResize ? 'true' : 'false';
     this.$.root.dataset.grouping = this.#isGroupingEnabled() ? 'true' : 'false';
+    // Apply detail density on root for styling
+    const detailDensity = this.configManager.get().detail?.density || 'normal';
+    this.$.root.dataset.detailDensity = detailDensity;
     this.#renderToolbar();
     this.#renderGroupPanel();
     this.#renderHeader();
@@ -1408,9 +1649,15 @@ export class CoreGridElement extends HTMLElement {
       right: right[0]?.field || null
     };
     const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const detailCaretColumn = this.#shouldRenderDetailCaretColumn();
+    // Render selection checkbox column first (if enabled), then caret column
     if (selectionEnabled) {
       const selectionHeaderCell = this.#renderSelectionHeaderCell();
       this.$.headerLeft.appendChild(selectionHeaderCell);
+    }
+    if (detailCaretColumn) {
+      const caretHeaderCell = this.#renderDetailCaretHeaderCell();
+      this.$.headerLeft.appendChild(caretHeaderCell);
     }
     const currentSort = this.dataController.sortModel || [];
     const groupingOrder = this.#isGroupingEnabled() ? new Set(this.#getGroupingOrder()) : null;
@@ -1525,6 +1772,26 @@ export class CoreGridElement extends HTMLElement {
       cell.appendChild(checkbox);
     }
     const width = this.#getSelectionColumnWidth();
+    cell.style.flex = '0 0 auto';
+    cell.style.width = `${width}px`;
+    cell.style.minWidth = `${width}px`;
+    cell.style.maxWidth = `${width}px`;
+    cell.style.flexBasis = `${width}px`;
+    return cell;
+  }
+
+  #shouldRenderDetailCaretColumn() {
+    const detail = this.configManager.get().detail || {};
+    return detail.enabled && detail.showCaret && detail.caretColumn === true;
+  }
+
+  #renderDetailCaretHeaderCell() {
+    const cell = document.createElement('div');
+    cell.className = 'grid-header-cell detail-column pinned-left';
+    cell.dataset.field = '__core_detail_caret__';
+    cell.dataset.pinned = 'left';
+    cell.draggable = false;
+    const width = 28;
     cell.style.flex = '0 0 auto';
     cell.style.width = `${width}px`;
     cell.style.minWidth = `${width}px`;
@@ -1699,21 +1966,74 @@ export class CoreGridElement extends HTMLElement {
   }
 
   #updateVirtualRange() {
-    const rows = this.#getDisplayRows();
+    const detail = this.configManager.get().detail || {};
+    const isAuto = detail.rowHeight === 'auto';
+    const baseRows = (() => {
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
+    })().filter((r) => !r?.__detail); // ensure base only
+    const displayRows = this.#getDisplayRows();
     const viewport = this.$?.scroll || this.$?.body;
     if (!viewport) return;
     const viewportRect = viewport.getBoundingClientRect();
     const rowHeight = this.configManager.get().rowHeight;
-    const totalRows = rows.length;
-    const range = computeVirtualRange({
+    const totalRows = baseRows.length;
+    // Start index based on base row height
+    const baseRange = computeVirtualRange({
       scrollTop: viewport.scrollTop,
       rowHeight,
       viewportHeight: viewportRect.height,
       totalRows,
       buffer: this.configManager.get().bufferSize
     });
-    this.state.virtualRange = range;
-    this.$.rows.style.height = `${totalRows * rowHeight}px`;
+    let startIndex = baseRange.startIndex;
+    // Compute extra offset contributed by detail rows before startIndex
+    let extraBefore = 0;
+    if (isAuto && this.state.detailOpen.size) {
+      for (let i = 0; i < startIndex; i += 1) {
+        const row = baseRows[i];
+        if (!row || row.__group) continue;
+        const key = this.selectionController.getKey(row);
+        if (this.state.detailOpen.has(key)) {
+          extraBefore += this.state.detailHeights.get(key) || 0;
+        }
+      }
+    }
+    // Determine endIndex by accumulating heights until viewport filled (+adaptive overscan)
+    let endIndex = startIndex;
+    let acc = 0;
+    let adaptive = 0;
+    if (isAuto && this.state.detailOpen.size) {
+      // small adaptive overscan to reduce flashing
+      adaptive = Math.min(3 * rowHeight, Array.from(this.state.detailHeights.values()).slice(0, 3).reduce((a, b) => a + (b || 0), 0));
+    }
+    const target = viewportRect.height + (this.configManager.get().bufferSize || 0) * rowHeight + adaptive;
+    while (endIndex < totalRows && acc < target) {
+      acc += rowHeight;
+      if (isAuto) {
+        const row = baseRows[endIndex];
+        if (row && !row.__group) {
+          const key = this.selectionController.getKey(row);
+          if (this.state.detailOpen.has(key)) {
+            acc += this.state.detailHeights.get(key) || 0;
+          }
+        }
+      }
+      endIndex += 1;
+    }
+    this.state.virtualRange = { startIndex, endIndex, visibleCount: endIndex - startIndex, offsetY: startIndex * rowHeight + extraBefore };
+    // Total scrollable height = base rows + sum of open detail heights
+    const totalHeight = isAuto
+      ? (totalRows * rowHeight) + Array.from(this.state.detailHeights.values()).reduce((a, b) => a + b, 0)
+      : (displayRows.length * rowHeight);
+    this.$.rows.style.height = `${totalHeight}px`;
   }
 
   #resetScrollPosition() {
@@ -1900,12 +2220,12 @@ export class CoreGridElement extends HTMLElement {
   #toggleGroupNode(node, expanded) {
     const next = typeof expanded === 'boolean' ? expanded : !this.#isGroupExpanded(node.key);
     this.state.groupExpansion.set(node.key, next);
+    this.#syncExpandedKeysToConfig();
     this.#emit(next ? 'group-open' : 'group-close', {
       key: node.key,
       field: node.field,
       value: node.value
     });
-    this.#syncExpandedKeysToConfig();
     this.#updateVirtualRange();
     this.#paintRows();
   }
@@ -2055,26 +2375,55 @@ export class CoreGridElement extends HTMLElement {
         expandedKeys
       }
     });
+    this.#emit('group-expandedkeys-change', { expandedKeys });
   }
 
   #paintRows() {
-    const { startIndex, endIndex } = this.state.virtualRange;
-    const displayRows = this.#getDisplayRows();
-    const rows = displayRows.slice(startIndex, endIndex);
+    const { startIndex, endIndex, offsetY = startIndex * this.configManager.get().rowHeight } = this.state.virtualRange;
+    // Build from base rows and interleave details to avoid index drift with variable heights
+    const baseRows = (() => {
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
+    })().filter((r) => !r?.__detail);
+    const rows = [];
+    for (let i = startIndex; i < endIndex; i += 1) {
+      const r = baseRows[i];
+      if (!r) break;
+      rows.push(r);
+      if (!r.__group) {
+        const key = this.selectionController.getKey(r);
+        if (this.state.detailOpen.has(key)) {
+          rows.push({ __detail: true, key, parentRow: r });
+        }
+      }
+    }
     const fragment = document.createDocumentFragment();
     rows.forEach((row, rowOffset) => {
       const rowIndex = startIndex + rowOffset;
       fragment.appendChild(this.#renderRow(row, rowIndex));
     });
-    this.$.virtual.style.cssText = getOffsetStyle(startIndex, this.configManager.get().rowHeight);
+    // Apply precise offset including extra detail heights above
+    this.$.virtual.style.cssText = `transform: translateY(${offsetY}px);`;
     this.$.virtual.innerHTML = '';
     this.$.virtual.appendChild(fragment);
-    this.$.empty.hidden = displayRows.length > 0;
+    // Update empty state from data controller
+    const hasAny = (this.dataController.getRows()?.length || 0) > 0;
+    this.$.empty.hidden = hasAny;
   }
 
   #renderRow(row, rowIndex) {
     if (row && row.__group) {
       return this.#renderGroupRow(row.node);
+    }
+    if (row && row.__detail) {
+      return this.#renderDetailRow(row, rowIndex);
     }
     return this.#renderDataRow(row, rowIndex);
   }
@@ -2088,14 +2437,25 @@ export class CoreGridElement extends HTMLElement {
     }
     rowEl.addEventListener('click', (event) => {
       this.selectionController.selectRow(row, { additive: event.metaKey || event.ctrlKey });
+      const detail = this.configManager.get().detail || {};
+      if (detail.enabled && detail.openOnRowClick) {
+        const key = this.selectionController.getKey(row);
+        this.toggleRowDetail?.(key, row, rowIndex);
+      }
     });
     const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const detailCaretColumn = this.#shouldRenderDetailCaretColumn();
+    // Render selection cell first (if enabled), then caret column
     if (selectionEnabled) {
       rowEl.appendChild(this.#renderSelectionCell(row));
+    }
+    if (detailCaretColumn) {
+      rowEl.appendChild(this.#renderDetailCaretCell(row, rowIndex));
     }
     const columns = this.#getOrderedColumns();
     const firstGroupField = this.#getGroupingOrder()[0];
     const rightBoundary = this.state.pinBoundaries?.right;
+    let isFirstCell = true;
     columns.forEach((column) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell';
@@ -2107,6 +2467,51 @@ export class CoreGridElement extends HTMLElement {
         if (level > 0) {
           cell.classList.add('group-indent');
         }
+      }
+      if (isFirstCell) {
+        const detail = this.configManager.get().detail || {};
+        if (detail.enabled && detail.showCaret && !detail.caretColumn) {
+          const key = this.selectionController.getKey(row);
+          const expanded = this.isDetailOpen(key);
+          const caret = document.createElement('button');
+          caret.type = 'button';
+          caret.className = `detail-caret ${expanded ? 'expanded' : ''}`;
+          caret.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
+          caret.setAttribute('aria-expanded', String(expanded));
+          // link to detail row id if exists
+          caret.setAttribute('aria-controls', `detail-for-${key}`);
+          // Ensure visibility even if CSS is not updated by providing a glyph
+          caret.textContent = expanded ? '▾' : '▸';
+          const stop = (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+          };
+          caret.addEventListener('mousedown', stop);
+          caret.addEventListener('dblclick', stop);
+          caret.addEventListener('click', (ev) => {
+            stop(ev);
+            const before = this.isDetailOpen(key);
+            this.toggleRowDetail(key, row, rowIndex);
+            caret.classList.toggle('expanded', !before);
+            caret.setAttribute('aria-expanded', String(!before));
+            caret.textContent = !before ? '▾' : '▸';
+            // restore focus to caret after toggle
+            caret.focus();
+          });
+          caret.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              const before = this.isDetailOpen(key);
+              this.toggleRowDetail(key, row, rowIndex);
+              caret.classList.toggle('expanded', !before);
+              caret.setAttribute('aria-expanded', String(!before));
+              caret.textContent = !before ? '▾' : '▸';
+              caret.focus();
+            }
+          });
+          cell.appendChild(caret);
+        }
+        isFirstCell = false;
       }
       const value = row[column.field];
       const editing = this.state.editing && this.state.editing.rowIndex === rowIndex && this.state.editing.field === column.field;
@@ -2131,9 +2536,12 @@ export class CoreGridElement extends HTMLElement {
         if (content instanceof Node) {
           cell.appendChild(content);
         } else {
-          cell.textContent = content ?? '';
+          cell.appendChild(document.createTextNode(content ?? ''));
         }
-        cell.addEventListener('dblclick', () => {
+        cell.addEventListener('dblclick', (event) => {
+          if (event.target && event.target.closest && event.target.closest('.detail-caret')) {
+            return;
+          }
           this.state.editing = { rowIndex, field: column.field };
           this.#paintRows();
         });
@@ -2141,6 +2549,195 @@ export class CoreGridElement extends HTMLElement {
       rowEl.appendChild(cell);
     });
     return rowEl;
+  }
+
+  #renderDetailRow(detailItem, rowIndex) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'grid-row detail-row';
+    const isAuto = this.configManager.get().detail?.rowHeight === 'auto';
+    rowEl.style.height = isAuto ? 'auto' : `${this.configManager.get().rowHeight}px`;
+    rowEl.id = `detail-for-${detailItem.key}`;
+    const cell = document.createElement('div');
+    cell.className = 'grid-cell detail-cell';
+    cell.style.flex = '1 1 auto';
+    const container = document.createElement('div');
+    container.className = 'detail-container';
+    cell.appendChild(container);
+    rowEl.appendChild(cell);
+    const detail = this.configManager.get().detail || {};
+    const renderer = detail.renderer;
+    // Content cache to prevent re-triggering async renders every paint
+    this.state.detailContent = this.state.detailContent || new Map();
+    const cached = this.state.detailContent.get(detailItem.key);
+    if (cached != null) {
+      container.innerHTML = cached;
+      if (this.configManager.get().detail?.rowHeight === 'auto') {
+        // ensure measurement after injecting cached content
+        const key = detailItem.key;
+        const scheduleApplyHeight = () => {
+          if (this.state.detailRaf) {
+            cancelAnimationFrame(this.state.detailRaf);
+          }
+          this.state.detailRaf = requestAnimationFrame(() => {
+            const h = rowEl.getBoundingClientRect().height;
+            const prev = this.state.detailHeights.get(key) || 0;
+            if (Math.abs(prev - h) > 0.5) {
+              this.state.detailHeights.set(key, h);
+              this.#emit('detail-resize', { key, rowIndex, height: h });
+              this.#updateVirtualRange();
+              this.#paintRows();
+            }
+            if (!prev && h > 0) {
+              this.#emit('detail-rendered', { key, rowIndex, height: h });
+            }
+            this.state.detailRaf = null;
+          });
+        };
+        scheduleApplyHeight();
+      }
+      return rowEl;
+    }
+    if (typeof renderer === 'function') {
+      const payload = {
+        row: detailItem.parentRow,
+        rowIndex,
+        columns: this.configManager.getColumns(),
+        container,
+        grid: this
+      };
+      const result = renderer(payload);
+      // Promise support (async renderer)
+      if (result && typeof result.then === 'function') {
+        // emit loading event
+        this.#emit('detail-loading', { key: detailItem.key, rowIndex });
+        // place skeleton
+        container.innerHTML = `
+          <div class="detail-skeleton" aria-hidden="true">
+            <div class="line wide"></div>
+            <div class="line mid"></div>
+            <div class="line narrow"></div>
+          </div>
+        `;
+        // track render sequence to cancel outdated resolutions
+        this.state.detailRenderSeq = this.state.detailRenderSeq || new Map();
+        const seq = (this.state.detailRenderSeq.get(detailItem.key) || 0) + 1;
+        this.state.detailRenderSeq.set(detailItem.key, seq);
+        result.then((nodeOrString) => {
+          // cancel if outdated
+          if (this.state.detailRenderSeq.get(detailItem.key) !== seq) return;
+          // cancel if closed
+          if (!this.state.detailOpen.has(detailItem.key)) return;
+          // apply content
+          container.innerHTML = '';
+          if (nodeOrString instanceof Node) {
+            container.appendChild(nodeOrString);
+          } else if (nodeOrString != null) {
+            container.innerHTML = String(nodeOrString);
+          }
+          // cache final HTML to avoid re-render loop on next paints
+          this.state.detailContent.set(detailItem.key, container.innerHTML);
+          // measure after content applied
+          if (this.configManager.get().detail?.rowHeight === 'auto') {
+            scheduleApplyHeight();
+          }
+        }).catch((error) => {
+          // emit error
+          this.#emit('detail-error', { key: detailItem.key, rowIndex, error: String(error) });
+        });
+      } else {
+        if (result instanceof Node) {
+          container.appendChild(result);
+        } else if (typeof result === 'string') {
+          container.innerHTML = result;
+        }
+      }
+    } else {
+      container.textContent = 'No detail renderer provided';
+    }
+    // Measure and observe height if auto
+    if (this.configManager.get().detail?.rowHeight === 'auto') {
+      const key = detailItem.key;
+      const scheduleApplyHeight = () => {
+        if (this.state.detailRaf) {
+          cancelAnimationFrame(this.state.detailRaf);
+        }
+        this.state.detailRaf = requestAnimationFrame(() => {
+          const h = rowEl.getBoundingClientRect().height;
+          const prev = this.state.detailHeights.get(key) || 0;
+          if (Math.abs(prev - h) > 0.5) {
+            this.state.detailHeights.set(key, h);
+            this.#emit('detail-resize', { key, rowIndex, height: h });
+            this.#updateVirtualRange();
+            this.#paintRows();
+          }
+          // emit rendered at first measure
+          if (!prev && h > 0) {
+            this.#emit('detail-rendered', { key, rowIndex, height: h });
+          }
+          this.state.detailRaf = null;
+        });
+      };
+      scheduleApplyHeight();
+      if (typeof ResizeObserver !== 'undefined') {
+        const obs = new ResizeObserver(() => scheduleApplyHeight());
+        obs.observe(rowEl);
+        this.state.detailObservers.set(key, obs);
+      }
+    }
+    return rowEl;
+  }
+
+  #renderDetailCaretCell(row, rowIndex) {
+    const cell = document.createElement('div');
+    cell.className = 'grid-cell detail-column pinned-left';
+    const width = 28;
+    cell.style.flex = '0 0 auto';
+    cell.style.width = `${width}px`;
+    cell.style.minWidth = `${width}px`;
+    cell.style.maxWidth = `${width}px`;
+    cell.style.flexBasis = `${width}px`;
+    const detail = this.configManager.get().detail || {};
+    if (detail.enabled && detail.showCaret) {
+      const key = this.selectionController.getKey(row);
+      const expanded = this.isDetailOpen(key);
+      const caret = document.createElement('button');
+      caret.type = 'button';
+      caret.className = `detail-caret ${expanded ? 'expanded' : ''}`;
+      caret.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
+      caret.setAttribute('aria-expanded', String(expanded));
+      caret.setAttribute('aria-controls', `detail-for-${key}`);
+      caret.textContent = expanded ? '▾' : '▸';
+      const stop = (ev) => {
+        if (detail.caretAffectsSelection !== true) {
+          ev.stopPropagation();
+        }
+        ev.preventDefault();
+      };
+      caret.addEventListener('mousedown', stop);
+      caret.addEventListener('dblclick', stop);
+      caret.addEventListener('click', (ev) => {
+        stop(ev);
+        const before = this.isDetailOpen(key);
+        this.toggleRowDetail(key, row, rowIndex);
+        caret.classList.toggle('expanded', !before);
+        caret.setAttribute('aria-expanded', String(!before));
+        caret.textContent = !before ? '▾' : '▸';
+        caret.focus();
+      });
+      caret.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          const before = this.isDetailOpen(key);
+          this.toggleRowDetail(key, row, rowIndex);
+          caret.classList.toggle('expanded', !before);
+          caret.setAttribute('aria-expanded', String(!before));
+          caret.textContent = !before ? '▾' : '▸';
+          caret.focus();
+        }
+      });
+      cell.appendChild(caret);
+    }
+    return cell;
   }
 
   #renderGroupRow(node) {
@@ -2509,15 +3106,34 @@ export class CoreGridElement extends HTMLElement {
   }
 
   #getDisplayRows() {
-    if (this.#isGroupingEnabled()) {
-      return this.#getGroupedDisplayRows();
-    }
-    if (this.configManager.get().pagination?.enabled === false) {
-      return this.dataController.getRows();
-    }
-    return this.paginationController.mode === 'managed'
-      ? this.paginationController.getPageRows()
-      : this.dataController.getRows();
+    const base = (() => {
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
+    })();
+    const detail = this.configManager.get().detail || {};
+    if (!detail.enabled) return base;
+    return this.#augmentWithDetailRows(base);
+  }
+
+  #augmentWithDetailRows(rows) {
+    const result = [];
+    rows.forEach((r) => {
+      result.push(r);
+      if (r && !r.__group) {
+        const key = this.selectionController.getKey(r);
+        if (this.state.detailOpen.has(key)) {
+          result.push({ __detail: true, key, parentRow: r });
+        }
+      }
+    });
+    return result;
   }
 
   #handleResizeMove(event) {

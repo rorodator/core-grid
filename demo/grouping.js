@@ -159,6 +159,14 @@ const logEvent = (label, detail = {}) => {
 
 grid.addEventListener('group-open', (event) => logEvent('group-open', event.detail));
 grid.addEventListener('group-close', (event) => logEvent('group-close', event.detail));
+// Persist from expandedkeys-change as well
+grid.addEventListener('group-expandedkeys-change', (e) => {
+  const grouping = grid.configManager.get().grouping || {};
+  if (grouping.persistent === true) {
+    try { localStorage.setItem('demo_grouping_expanded_keys', JSON.stringify(e.detail?.expandedKeys || [])); } catch {}
+  }
+});
+
 grid.addEventListener('grouping-change', (event) => {
   logEvent('grouping-change', event.detail);
   updatePaginationToggle();
@@ -252,6 +260,49 @@ groupingSelect.addEventListener('change', (event) => {
 
 groupingSelect.value = 'sector,country';
 applyGrouping(['sector', 'country']);
+
+// Grouping persistence (auto)
+const K_GROUP_PERSIST = 'demo_grouping_persistent';
+const K_GROUP_KEYS = 'demo_grouping_expanded_keys';
+
+// Restore persistent + expandedKeys on load
+(() => {
+  const persistent = localStorage.getItem(K_GROUP_PERSIST) === '1';
+  let keys = [];
+  try { keys = JSON.parse(localStorage.getItem(K_GROUP_KEYS) || '[]'); } catch {}
+  if (persistent) {
+    const grouping = grid.configManager.get().grouping || {};
+    grid.updateConfig({ grouping: { ...grouping, persistent: true, enabled: true, expandedKeys: keys } });
+  }
+})();
+
+// Save expandedKeys when groups change (if persistent)
+const saveExpandedKeys = () => {
+  const grouping = grid.configManager.get().grouping || {};
+  if (grouping.persistent === true) {
+    const keys = grid.getExpandedKeys?.() || [];
+    localStorage.setItem(K_GROUP_KEYS, JSON.stringify(keys));
+  }
+};
+
+grid.addEventListener('group-open', saveExpandedKeys);
+grid.addEventListener('group-close', saveExpandedKeys);
+
+// Enhance existing persistent toggle to store flag and save current keys immediately
+(() => {
+  const btn = document.getElementById('toggle-group-persistent');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const grouping = grid.configManager.get().grouping || {};
+    const next = grouping.persistent !== true;
+    grid.updateConfig({ grouping: { ...grouping, persistent: next } });
+    localStorage.setItem(K_GROUP_PERSIST, next ? '1' : '0');
+    if (next) {
+      const keys = grid.getExpandedKeys?.() || [];
+      localStorage.setItem(K_GROUP_KEYS, JSON.stringify(keys));
+    }
+  });
+})();
 
 // Test buttons to toggle the group filter and grouping DnD independently
 const attachGroupingToggles = () => {
