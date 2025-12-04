@@ -19,9 +19,9 @@ const toTimestamp = (value) => {
 };
 
 /**
- * Registre des renderers de filtres (UI).
- * - `register(type, renderer)` pour enregistrer un renderer custom
- * - `get(type)` pour récupérer un renderer (fallback sur `text`)
+ * Registry of filter renderers (UI).
+ * - `register(type, renderer)` to register a custom renderer
+ * - `get(type)` to retrieve a renderer (fallback to `text`)
  */
 export class FilterRendererRegistry {
   constructor() {
@@ -30,7 +30,7 @@ export class FilterRendererRegistry {
   }
 
   /**
-   * Enregistre un renderer de filtre.
+   * Registers a filter renderer.
    * @param {string} type
    * @param {(ctx: object) => HTMLElement} renderer
    */
@@ -42,7 +42,7 @@ export class FilterRendererRegistry {
   }
 
   /**
-   * Récupère un renderer de filtre pour `type` (fallback sur `text`).
+   * Gets a filter renderer for `type` (fallback to `text`).
    * @param {string} type
    * @returns {(ctx: object) => HTMLElement}
    */
@@ -52,8 +52,8 @@ export class FilterRendererRegistry {
 }
 
 /**
- * Registre des opérateurs de filtres (logique).
- * `evaluate(name, payload)` applique l'opérateur.
+ * Registry of filter operators (logic).
+ * `evaluate(name, payload)` applies the operator.
  */
 export class FilterOperatorRegistry {
   constructor() {
@@ -90,7 +90,7 @@ export class FilterOperatorRegistry {
   }
 
   /**
-   * Enregistre un opérateur de filtre.
+   * Registers a filter operator.
    * @param {string} name
    * @param {(payload: { value:any, filterValue:any, row?:object, field?:string, filter?:object }) => boolean} handler
    */
@@ -102,7 +102,7 @@ export class FilterOperatorRegistry {
   }
 
   /**
-   * Évalue un opérateur sur le payload fourni.
+   * Evaluates an operator on the provided payload.
    * @param {string} name
    * @param {object} payload
    * @returns {boolean}
@@ -121,7 +121,7 @@ export class FilterOperatorRegistry {
 }
 
 /**
- * Enregistre les renderers de filtres par défaut (texte, ranges, options, multi).
+ * Registers default filter renderers (text, ranges, options, multi).
  * @param {FilterRendererRegistry} registry
  */
 export const registerDefaultFilterRenderers = (registry) => {

@@ -43,7 +43,7 @@ template.innerHTML = `
           <div class="grid-virtual"></div>
         </div>
       </div>
-      <div class="grid-empty" hidden>Aucune donnée</div>
+      <div class="grid-empty" hidden>No data</div>
     </div>
     <div class="grid-popovers"></div>
     <div class="grid-pagination"></div>
@@ -118,8 +118,8 @@ export class CoreGridElement extends HTMLElement {
     this.#bindOutsideClick();
     this.#applyTheme(this.configManager.get().theme);
     this.addEventListener('selection-changed', () => {
-      // En mode grouping, éviter de recalculer l'entête pour prévenir les micro-décalages de largeur.
-      // On se contente de repeindre les lignes (checkbox, tri-state).
+      // When grouping is enabled, avoid re-rendering the header to prevent micro width shifts.
+      // Only repaint rows (checkboxes, tri-state).
       if (this.#shouldRenderSelectionColumn() && !this.#isGroupingEnabled()) {
         this.#renderHeader();
         this.#applyPinnedOffsets();
@@ -154,9 +154,9 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Remplace entièrement la configuration de la grille.
-   * Applique le thème, (re)charge les données si fournies et déclenche un rendu complet.
-   * @param {object} config - Configuration complète (colonnes, données, pagination, grouping, etc.)
+  * Completely replaces the grid configuration.
+  * Applies the theme, (re)loads data if provided, and triggers a full render.
+  * @param {object} config - Full configuration (columns, data, pagination, grouping, etc.)
    */
   setConfig(config = {}) {
     this.#resetPinState();
@@ -169,10 +169,10 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Met à jour la configuration de la grille de manière incrémentale.
-   * Synchronise les dépendances (données, pagination, grouping) si nécessaire et rerend l’UI.
-   * Émet des évènements `grouping-change` et `group-filter-options-change` si applicable.
-   * @param {object} partial - Fragment de configuration à fusionner
+  * Incrementally updates the grid configuration.
+  * Synchronizes dependencies (data, pagination, grouping) if needed and re-renders the UI.
+  * Emits `grouping-change` and `group-filter-options-change` events when applicable.
+  * @param {object} partial - Configuration fragment to merge
    */
   updateConfig(partial = {}) {
     const prevGroupingSignature = this.#getGroupingSignature();
@@ -197,7 +197,7 @@ export class CoreGridElement extends HTMLElement {
       this.state.groupExpansion = new Map();
       this.#emit('grouping-change', { columns: this.#getGroupingOrder(), enabled: this.#isGroupingEnabled() });
     }
-    // Évènement options de filtre groupe si modifiées
+    // Emit event when group filter options are modified
     const nextGroupingOptions = (this.configManager.get().grouping || {});
     const nextNormalize = nextGroupingOptions.filterNormalize;
     const nextFilterBy = Array.isArray(nextGroupingOptions.filterBy) ? nextGroupingOptions.filterBy : undefined;
@@ -215,9 +215,9 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Remplace les données affichées par la grille.
-   * @param {Array<object>} rows - Lignes de données
-   * @param {{ controlled?: boolean }} options - Mode contrôlé (server-side)
+  * Replaces the data displayed by the grid.
+  * @param {Array<object>} rows - Data rows
+  * @param {{ controlled?: boolean }} options - Controlled mode (server-side)
    */
   setData(rows = [], options = {}) {
     const config = this.configManager.get();
@@ -297,7 +297,7 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Épingle une colonne sur le côté demandé.
+  * Pins a column on the requested side.
    * @param {string} field
    * @param {'left'|'right'} position
    */
@@ -312,7 +312,7 @@ export class CoreGridElement extends HTMLElement {
     this.#updateSingleColumn(field, { pinned: resolvedPosition });
   }
 
-  /** Retire l’épingle de la colonne `field`. */
+/** Unpins the column `field`. */
   unpinColumn(field) {
     const column = this.configManager.getColumns().find((col) => col.field === field);
     if (!column) return;
@@ -323,7 +323,7 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Met à jour les tokens CSS du thème courant (voir README).
+  * Updates the CSS tokens of the current theme (see README).
    * @param {object} tokens
    */
   setTheme(tokens = {}) {
@@ -337,24 +337,24 @@ export class CoreGridElement extends HTMLElement {
   }
 
 
-  /** Sélectionne toutes les lignes visibles (mode managed). */
+/** Selects all visible rows (managed mode). */
   selectAllRows() {
     const rows = this.dataController.getRows();
     this.selectionController.selectAll(rows);
   }
 
-  /** Vide la sélection. */
+/** Clears the selection. */
   clearSelection() {
     this.selectionController.clear();
   }
 
-  /** Retourne les clés actuellement sélectionnées. */
+/** Returns the currently selected keys. */
   getSelectedKeys() {
     return this.selectionController.getSelectedKeys();
   }
 
   /**
-   * Définit une fonction de calcul de clé de sélection.
+  * Sets a key computation function for selection.
    * @param {(row: object) => string|number} getter
    */
   setSelectionKeyGetter(getter) {
@@ -367,21 +367,21 @@ export class CoreGridElement extends HTMLElement {
     });
   }
 
-  /** Affiche la toolbar (boutons d’export) en haut de la grille. */
+  /** Shows the toolbar (export buttons) at the top of the grid. */
   showToolbar() {
     const toolbar = this.configManager.get().toolbar || {};
     this.updateConfig({ toolbar: { ...toolbar, visible: true } });
   }
 
-  /** Masque la toolbar d’export. */
+  /** Hides the export toolbar. */
   hideToolbar() {
     const toolbar = this.configManager.get().toolbar || {};
     this.updateConfig({ toolbar: { ...toolbar, visible: false } });
   }
 
   /**
-   * Exporte les données au format CSV/XLS.
-   * Scopes supportés: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped'
+  * Exports data as CSV/XLS.
+  * Supported scopes: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped'
    * @param {{ type?: 'csv'|'xls', scope?: string, includeAggregates?: boolean, includeTotals?: boolean }} options
    */
   export(options = {}) {
@@ -416,9 +416,9 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Construit les lignes/colonnes pour l’export groupé.
-   * - Ajoute une colonne synthétique `Group` (indentation par niveau)
-   * - Injecte les agrégats configurés dans les colonnes correspondantes
+  * Builds rows/columns for grouped export.
+  * - Adds a synthetic `Group` column (indentation by level)
+  * - Injects configured aggregates into the corresponding columns
    * @param {{ includeAggregates?: boolean, includeTotals?: boolean }} [options]
    * @returns {{ rows: Array<object>, columns: Array<object> }}
    * @private
@@ -638,7 +638,7 @@ export class CoreGridElement extends HTMLElement {
       pagination: this.shadowRoot.querySelector('.grid-pagination'),
       diagnostics: this.shadowRoot.querySelector('.diagnostics')
     };
-    // Rôle ARIA sur la zone des lignes pour navigation assistive
+    // ARIA role on the rows container for assistive navigation
     if (this.$?.rows) {
       this.$.rows.setAttribute('role', 'treegrid');
     }
@@ -662,7 +662,7 @@ export class CoreGridElement extends HTMLElement {
     if (!this.$?.groupPanelDropzone) return;
     const dropzone = this.$.groupPanelDropzone;
     dropzone.addEventListener('dragover', (event) => {
-      // Toujours empêcher le comportement par défaut sur dragover pour autoriser le drop (Safari/Firefox)
+      // Always prevent default behavior on dragover to allow drop (Safari/Firefox)
       const grouping = this.configManager.get().grouping || {};
       if (grouping.groupable === false) return;
       event.preventDefault();
@@ -1305,13 +1305,13 @@ export class CoreGridElement extends HTMLElement {
     const columns = this.#getGroupingOrder();
     const canGroup = grouping.groupable !== false;
     const canFilter = grouping.filterable !== false;
-    // Si le grouping est désactivé, on masque intégralement le panneau
+    // If grouping is disabled, hide the panel entirely
     if (!this.#isGroupingEnabled()) {
       panel.hidden = true;
       panel.style.display = 'none';
       return;
     }
-    // Si grouping actif mais à la fois filtre et DnD désactivés, masquer totalement
+    // If grouping is active but both filter and DnD are disabled, hide completely
     if (!canFilter && !canGroup) {
       panel.hidden = true;
       panel.style.display = 'none';
@@ -1321,7 +1321,7 @@ export class CoreGridElement extends HTMLElement {
     panel.style.display = panel.hidden ? 'none' : '';
     dropzone.innerHTML = '';
     dropzone.classList.toggle('has-groups', Boolean(columns.length));
-    // Masque totalement la dropzone si le DnD/panneau est désactivé
+    // Hide the dropzone entirely if DnD/panel is disabled
     if (!canGroup) {
       dropzone.hidden = true;
       dropzone.style.display = 'none';
@@ -1507,7 +1507,7 @@ export class CoreGridElement extends HTMLElement {
     cell.dataset.field = SELECTION_FIELD;
     cell.dataset.pinned = 'left';
     cell.draggable = false;
-    // En mode grouping, ne pas afficher de checkbox "select all" dans l'entête
+    // When grouping is enabled, do not show a "select all" checkbox in the header
     if (!this.#isGroupingEnabled()) {
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
@@ -1517,7 +1517,7 @@ export class CoreGridElement extends HTMLElement {
       const selectedCount = this.selectionController.getSelection().length;
       checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
       checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
-      // Le header checkbox ouvre désormais un menu d'actions de sélection (all / page)
+      // The header checkbox now opens a selection actions menu (all / page)
       checkbox.addEventListener('click', (event) => {
         event.stopPropagation();
         this.#toggleSelectionMenu(cell);
@@ -1539,7 +1539,7 @@ export class CoreGridElement extends HTMLElement {
       return;
     }
     const menu = document.createElement('div');
-    // Réutilise le style de popover de pin
+    // Reuse the pin popover style
     menu.className = 'pin-popover';
     const addBtn = (label, handler) => {
       const button = document.createElement('button');
@@ -1996,8 +1996,8 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Retourne les clés des groupes actuellement ouverts.
-   * @returns {string[]} Liste des clés
+  * Returns the keys of groups that are currently expanded.
+  * @returns {string[]} List of keys
    */
   getExpandedKeys() {
     return Array.from(this.state.groupExpansion.entries())
@@ -2006,7 +2006,7 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Applique un état d’expansion à partir d’une liste de clés de groupes.
+  * Applies an expansion state from a list of group keys.
    * Persiste `expandedKeys` quand `grouping.persistent === true`.
    * @param {string[]} keys
    */
@@ -2021,7 +2021,7 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Ouvre tous les groupes jusqu’au niveau donné (0 = racine).
+  * Expands all groups up to the given depth (0 = root).
    * @param {number} level
    */
   expandToDepth(level = 1) {
@@ -2148,7 +2148,7 @@ export class CoreGridElement extends HTMLElement {
     rowEl.className = `grid-row group-row level-${node.level}`;
     rowEl.style.height = `${this.configManager.get().rowHeight}px`;
     rowEl.dataset.groupKey = node.key;
-    // Accessibilité et focus
+    // Accessibility and focus
     rowEl.tabIndex = 0;
     rowEl.setAttribute('role', 'row');
     rowEl.setAttribute('aria-level', String((node.level ?? 0) + 1));
@@ -2189,7 +2189,7 @@ export class CoreGridElement extends HTMLElement {
     });
     const columns = this.#getOrderedColumns();
     const rightBoundary = this.state.pinBoundaries?.right;
-    // Ajoute une cellule de sélection pinnée alignée si activé
+    // Adds an aligned pinned selection cell when enabled
     const selectionEnabled = this.#shouldRenderSelectionColumn();
     const selection = this.configManager.get().selection || {};
     const groupSelectEnabled = selectionEnabled && selection.mode === 'multi' && selection.groupBehavior === 'toggle-descendants';

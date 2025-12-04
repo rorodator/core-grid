@@ -1,6 +1,6 @@
 const hasStructuredClone = typeof structuredClone === 'function';
 
-/** Indique si `value` est un objet “pur” (Object.prototype). */
+/** Indicates whether `value` is a "plain" object (Object.prototype). */
 export const isPlainObject = (value) => (
   value !== null &&
   typeof value === 'object' &&
@@ -8,7 +8,7 @@ export const isPlainObject = (value) => (
 );
 
 /**
- * Clone récursivement une valeur (utilise structuredClone si dispo).
+ * Recursively clones a value (uses structuredClone when available).
  * @param {any} value
  * @returns {any}
  */
@@ -25,7 +25,7 @@ export const cloneValue = (value) => {
 };
 
 /**
- * Fusion profonde (immutabilité) d’objets JS simples.
+ * Deep merge (immutability) of plain JS objects.
  * @param {object} base
  * @param {object} override
  * @returns {object}

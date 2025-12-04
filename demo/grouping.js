@@ -253,7 +253,7 @@ groupingSelect.addEventListener('change', (event) => {
 groupingSelect.value = 'sector,country';
 applyGrouping(['sector', 'country']);
 
-// Boutons de test pour activer/désactiver séparément le filtre de groupes et le DnD de grouping
+// Test buttons to toggle the group filter and grouping DnD independently
 const attachGroupingToggles = () => {
   const panel = document.querySelector('.panel');
   if (!panel) return;
@@ -287,7 +287,7 @@ const attachGroupingToggles = () => {
     }
     updateLabels();
   });
-  // Insère les boutons juste après le select des colonnes
+  // Insert buttons right after the columns select
   const anchor = document.getElementById('grouping-columns');
   if (anchor && anchor.parentElement === panel) {
     panel.insertBefore(btnFilter, document.getElementById('pagination-toggle'));
@@ -301,7 +301,7 @@ const attachGroupingToggles = () => {
 
 attachGroupingToggles();
 
-// Ajout de contrôles supplémentaires pour tester les fonctionnalités de grouping avancées
+// Add extra controls to test advanced grouping features
 const attachAdvancedGroupingControls = () => {
   const panel = document.querySelector('.panel');
   if (!panel) return;

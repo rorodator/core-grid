@@ -634,18 +634,18 @@ export const baseStyles = `
   box-shadow: 2px 0 6px rgba(0, 0, 0, 0.25);
 }
 
-/* En mode grouping, désactive l'effet 3D de la zone pinned pour cohérence visuelle */
+/* When grouping is enabled, disable the 3D effect on pinned areas for visual consistency */
 .grid-root[data-grouping="true"] .grid-row .pinned-left,
 .grid-root[data-grouping="true"] .grid-header .pinned-left {
   box-shadow: none;
 }
 
-/* Évite toute transparence sous la zone pinned des lignes de groupe lors du scroll horizontal */
+/* Avoid any transparency under the pinned area of group rows during horizontal scroll */
 .grid-root[data-grouping="true"] .grid-row.group-row .pinned-left {
   background-color: var(--core-grid-group-pinned-bg, var(--core-grid-row-bg));
 }
 
-/* Légère différenciation visuelle du sélecteur de groupe (sans casser l’alignement) */
+/* Slight visual differentiation for the group selector (without breaking alignment) */
 .grid-root[data-grouping="true"] .grid-row.group-row .selection-cell {
   box-shadow: inset 0 0 0 1px var(--core-grid-border-color);
 }
@@ -698,7 +698,7 @@ export const baseStyles = `
   justify-content: center;
 }
 
-/* Stabilise les largeurs et évite les décalages en grouping */
+/* Stabilizes widths and prevents shifts when grouping is active */
 .grid-header-cell.selection-column {
   padding: 0;
   box-sizing: border-box;
@@ -714,8 +714,8 @@ export const baseStyles = `
   cursor: pointer;
 }
 
-/* Force une taille constante des cases, même dans les cellules de groupe,
-   en surclassant la règle générique .grid-cell input { width: 100% } */
+/* Force a constant checkbox size, even inside group cells,
+   overriding the generic rule .grid-cell input { width: 100% } */
 .grid-cell .selection-checkbox {
   width: 16px;
   height: 16px;
@@ -727,7 +727,7 @@ export const baseStyles = `
   appearance: checkbox;
 }
 
-/* Harmonise la zone pinned avec les lignes de groupe (évite l'effet de surbrillance) */
+/* Harmonize the pinned area with group rows (avoid highlight effect) */
 .grid-row.group-row .pinned-left {
   background-color: inherit;
   box-shadow: none;

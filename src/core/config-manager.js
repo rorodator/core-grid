@@ -142,8 +142,8 @@ export class ConfigManager {
       this.config.pagination.pageSize = this.config.pagination.pageSize || 50;
     } else {
       this.config.pagination.page = 1;
-      // Ne pas écraser le pageSize existant lorsque la pagination est désactivée
-      // (ex. désactivée temporairement par le grouping) afin de pouvoir le restaurer ensuite.
+      // Do not overwrite the existing pageSize when pagination is disabled
+      // (e.g., temporarily disabled by grouping) so it can be restored later.
       this.config.pagination.pageSize = this.config.pagination.pageSize || 50;
       this.config.pagination.totalRows = data.length;
     }
@@ -167,7 +167,7 @@ export class ConfigManager {
     }
   }
 
-  /** Retourne une copie profonde de la configuration. */
+  /** Returns a deep copy of the configuration. */
   cloneConfig() {
     return cloneValue(this.config);
   }
@@ -218,8 +218,8 @@ export class ConfigManager {
   }
 
   /**
-   * Normalise et applique une mise à jour partielle de la configuration `grouping`.
-   * Gère l’interaction avec le pinning/pagination, et verrouille le drag/pin des colonnes groupées.
+   * Normalizes and applies a partial update for `grouping` configuration.
+   * Manages interactions with pinning/pagination, and locks drag/pinning on grouped columns.
    * @param {object|boolean} groupingInput
    * @private
    */

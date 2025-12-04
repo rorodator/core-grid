@@ -1,5 +1,5 @@
 /**
- * Calcule la fenêtre virtuelle (indices de début/fin) selon la position du scroll.
+ * Computes the virtual window (start/end indices) from the scroll position.
  * @param {{ scrollTop: number, rowHeight: number, viewportHeight: number, totalRows: number, buffer?: number }} params
  * @returns {{ startIndex: number, endIndex: number, visibleCount: number }}
  */
@@ -17,7 +17,7 @@ export const computeVirtualRange = ({
 };
 
 /**
- * Retourne le style CSS pour décaler le conteneur virtuel.
+ * Returns the CSS style to offset the virtual container.
  * @param {number} startIndex
  * @param {number} rowHeight
  * @returns {string}
