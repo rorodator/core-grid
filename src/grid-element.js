@@ -127,6 +127,7 @@ export class CoreGridElement extends HTMLElement {
     this.#bindOutsideClick();
     this.#applyTheme(this.configManager.get().theme);
     this.addEventListener('selection-changed', () => {
+      const focusState = this.#rememberFocus();
       // When grouping is enabled, avoid re-rendering the header to prevent micro width shifts.
       // Only repaint rows (checkboxes, tri-state).
       if (this.#shouldRenderSelectionColumn() && !this.#isGroupingEnabled()) {
@@ -136,6 +137,7 @@ export class CoreGridElement extends HTMLElement {
       }
       this.#paintRows();
       this.#renderDiagnostics();
+      this.#restoreFocus(focusState);
     });
   }
 
@@ -148,6 +150,54 @@ export class CoreGridElement extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener('resize', this.handleWindowResize);
+  }
+
+  /**
+   * Remembers the currently focused logical cell (rowIndex/colIndex) inside the grid.
+   * Returns null if nothing relevant is focused.
+   * @private
+   */
+  #rememberFocus() {
+    const root = this.shadowRoot;
+    if (!root) return null;
+    const active = root.activeElement || root.querySelector('.grid-root :focus');
+    if (!active) return null;
+    const cell = active.closest?.('.grid-cell');
+    const rowEl = (cell ? cell.closest('.grid-row') : active.closest?.('.grid-row'));
+    if (!rowEl) return null;
+    const rowIndexAttr = rowEl.getAttribute('aria-rowindex');
+    const rowIndex = rowIndexAttr ? Number(rowIndexAttr) - 1 : NaN;
+    if (!Number.isFinite(rowIndex)) return null;
+    if (cell) {
+      const colIndex = Number(cell.dataset.colindex || '1');
+      if (Number.isFinite(colIndex)) {
+        return { type: 'cell', rowIndex, colIndex };
+      }
+    }
+    return { type: 'row', rowIndex };
+  }
+
+  /**
+   * Restores focus to the remembered logical cell/row if still present.
+   * @param {{ type: 'cell'|'row', rowIndex: number, colIndex?: number } | null} focusState
+   * @private
+   */
+  #restoreFocus(focusState) {
+    if (!focusState) return;
+    const rows = this.$?.virtual?.querySelectorAll?.('.grid-row');
+    if (!rows || !rows.length) return;
+    const targetRow = Array.from(rows).find(
+      (r) => Number(r.getAttribute('aria-rowindex')) === focusState.rowIndex + 1
+    );
+    if (!targetRow) return;
+    if (focusState.type === 'cell' && Number.isFinite(focusState.colIndex)) {
+      const cell = targetRow.querySelector?.(`[data-colindex="${focusState.colIndex}"]`);
+      if (cell) {
+        cell.focus?.();
+        return;
+      }
+    }
+    targetRow.focus?.();
   }
 
   attributeChangedCallback(name, _, newValue) {
@@ -606,7 +656,7 @@ export class CoreGridElement extends HTMLElement {
   export(options = {}) {
     if (options?.scope === 'grouped' && this.#isGroupingEnabled()) {
       const { rows, columns } = this.#resolveGroupedExport(options);
-      exportData({ rows, columns, ...options });
+    exportData({ rows, columns, ...options });
       return;
     }
     let rows = this.#resolveExportRows(options.scope);
@@ -2382,20 +2432,20 @@ export class CoreGridElement extends HTMLElement {
     cell.draggable = false;
     // When grouping is enabled, do not show a "select all" checkbox in the header
     if (!this.#isGroupingEnabled()) {
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.className = 'selection-checkbox';
-      const rows = this.dataController.getRows();
-      const totalSelectable = rows.length;
-      const selectedCount = this.selectionController.getSelection().length;
-      checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
-      checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'selection-checkbox';
+    const rows = this.dataController.getRows();
+    const totalSelectable = rows.length;
+    const selectedCount = this.selectionController.getSelection().length;
+    checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
+    checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
       // The header checkbox now opens a selection actions menu (all / page)
       checkbox.addEventListener('click', (event) => {
         event.stopPropagation();
         this.#toggleSelectionMenu(cell);
-      });
-      cell.appendChild(checkbox);
+    });
+    cell.appendChild(checkbox);
     }
     const width = this.#getSelectionColumnWidth();
     cell.style.flex = '0 0 auto';
@@ -3181,8 +3231,8 @@ export class CoreGridElement extends HTMLElement {
         };
         const cancel = () => {
           this.#emit('cell-edit-cancel', { rowIndex, field: column.field, value });
-          this.state.editing = null;
-          this.#paintRows();
+            this.state.editing = null;
+            this.#paintRows();
         };
         // 1) Column-level editRenderer override
         if (typeof column.editRenderer === 'function') {
@@ -3923,15 +3973,15 @@ export class CoreGridElement extends HTMLElement {
 
   #getDisplayRows() {
     const base = (() => {
-      if (this.#isGroupingEnabled()) {
-        return this.#getGroupedDisplayRows();
-      }
-      if (this.configManager.get().pagination?.enabled === false) {
-        return this.dataController.getRows();
-      }
-      return this.paginationController.mode === 'managed'
-        ? this.paginationController.getPageRows()
-        : this.dataController.getRows();
+    if (this.#isGroupingEnabled()) {
+      return this.#getGroupedDisplayRows();
+    }
+    if (this.configManager.get().pagination?.enabled === false) {
+      return this.dataController.getRows();
+    }
+    return this.paginationController.mode === 'managed'
+      ? this.paginationController.getPageRows()
+      : this.dataController.getRows();
     })();
     const detail = this.configManager.get().detail || {};
     if (!detail.enabled) return base;
