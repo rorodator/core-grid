@@ -198,6 +198,53 @@ export class CoreGridElement extends HTMLElement {
       }
     }
     targetRow.focus?.();
+    this.#scrollRowIntoView(targetRow);
+  }
+
+  /**
+   * Ensures the given cell is visible inside the scroll viewport.
+   * - Handles vertical scrolling
+   * - Handles horizontal scrolling except for pinned cells
+   * @param {HTMLElement} cell
+   * @private
+   */
+  #scrollCellIntoView(cell) {
+    if (!cell || !this.$?.scroll) return;
+    const scroll = this.$.scroll;
+    const cellRect = cell.getBoundingClientRect();
+    const viewRect = scroll.getBoundingClientRect();
+    // Vertical
+    if (cellRect.top < viewRect.top) {
+      scroll.scrollTop += (cellRect.top - viewRect.top);
+    } else if (cellRect.bottom > viewRect.bottom) {
+      scroll.scrollTop += (cellRect.bottom - viewRect.bottom);
+    }
+    // Horizontal (skip for pinned)
+    const pinned = cell.classList.contains('pinned-left') || cell.classList.contains('pinned-right');
+    if (!pinned) {
+      if (cellRect.left < viewRect.left) {
+        scroll.scrollLeft += (cellRect.left - viewRect.left);
+      } else if (cellRect.right > viewRect.right) {
+        scroll.scrollLeft += (cellRect.right - viewRect.right);
+      }
+    }
+  }
+
+  /**
+   * Ensures the given row is vertically visible inside the scroll viewport.
+   * @param {HTMLElement} rowEl
+   * @private
+   */
+  #scrollRowIntoView(rowEl) {
+    if (!rowEl || !this.$?.scroll) return;
+    const scroll = this.$.scroll;
+    const r = rowEl.getBoundingClientRect();
+    const v = scroll.getBoundingClientRect();
+    if (r.top < v.top) {
+      scroll.scrollTop += (r.top - v.top);
+    } else if (r.bottom > v.bottom) {
+      scroll.scrollTop += (r.bottom - v.bottom);
+    }
   }
 
   attributeChangedCallback(name, _, newValue) {
@@ -3308,7 +3355,10 @@ export class CoreGridElement extends HTMLElement {
             const nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
             const target = rowEl.querySelector(`.grid-cell,[data-field="${SELECTION_FIELD}"]`);
             const next = rowEl.querySelector(`[data-colindex="${nextIndex}"]`);
-            if (next) next.focus();
+        if (next) {
+          next.focus();
+          this.#scrollCellIntoView(next);
+        }
           }
           if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
             ev.preventDefault();
@@ -3316,7 +3366,10 @@ export class CoreGridElement extends HTMLElement {
             const sibling = ev.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
             if (sibling && sibling.classList.contains('grid-row')) {
               const next = sibling.querySelector(`[data-colindex="${current}"]`);
-              if (next) next.focus();
+          if (next) {
+            next.focus();
+            this.#scrollCellIntoView(next);
+          }
             }
           }
           if (ev.key === 'Home' || ev.key === 'End') {
@@ -3325,7 +3378,10 @@ export class CoreGridElement extends HTMLElement {
             if (!cells || !cells.length) return;
             const targetIndex = ev.key === 'Home' ? 1 : Number(cells[cells.length - 1].getAttribute('data-colindex') || cells.length);
             const target = rowEl.querySelector(`[data-colindex="${targetIndex}"]`);
-            if (target) target.focus();
+        if (target) {
+          target.focus();
+          this.#scrollCellIntoView(target);
+        }
           }
         });
       }
@@ -3689,6 +3745,7 @@ export class CoreGridElement extends HTMLElement {
     while (el) {
       if (el.classList && el.classList.contains('grid-row')) {
         el.focus();
+        this.#scrollRowIntoView(el);
         return;
       }
       el = direction === 'next' ? el.nextElementSibling : el.previousElementSibling;
