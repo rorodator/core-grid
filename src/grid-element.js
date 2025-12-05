@@ -3051,7 +3051,7 @@ export class CoreGridElement extends HTMLElement {
 
   #renderRow(row, rowIndex) {
     if (row && row.__group) {
-      return this.#renderGroupRow(row.node);
+      return this.#renderGroupRow(row.node, rowIndex);
     }
     if (row && row.__detail) {
       return this.#renderDetailRow(row, rowIndex);
@@ -3269,6 +3269,14 @@ export class CoreGridElement extends HTMLElement {
               if (next) next.focus();
             }
           }
+          if (ev.key === 'Home' || ev.key === 'End') {
+            ev.preventDefault();
+            const cells = rowEl.querySelectorAll('[data-colindex]');
+            if (!cells || !cells.length) return;
+            const targetIndex = ev.key === 'Home' ? 1 : Number(cells[cells.length - 1].getAttribute('data-colindex') || cells.length);
+            const target = rowEl.querySelector(`[data-colindex="${targetIndex}"]`);
+            if (target) target.focus();
+          }
         });
       }
       rowEl.appendChild(cell);
@@ -3465,7 +3473,7 @@ export class CoreGridElement extends HTMLElement {
     return cell;
   }
 
-  #renderGroupRow(node) {
+  #renderGroupRow(node, rowIndex) {
     const rowEl = document.createElement('div');
     rowEl.className = `grid-row group-row level-${node.level}`;
     rowEl.style.height = `${this.configManager.get().rowHeight}px`;
@@ -3473,6 +3481,9 @@ export class CoreGridElement extends HTMLElement {
     // Accessibility and focus
     rowEl.tabIndex = 0;
     rowEl.setAttribute('role', 'row');
+    if (typeof rowIndex === 'number') {
+      rowEl.setAttribute('aria-rowindex', String(rowIndex + 1));
+    }
     rowEl.setAttribute('aria-level', String((node.level ?? 0) + 1));
     rowEl.setAttribute('aria-expanded', String(this.#isGroupExpanded(node.key)));
     const expanded = this.#isGroupExpanded(node.key);
@@ -3507,6 +3518,19 @@ export class CoreGridElement extends HTMLElement {
       if (key === 'ArrowUp') {
         event.preventDefault();
         this.#focusAdjacentRow(rowEl, 'prev');
+        return;
+      }
+      if (key === 'Home') {
+        event.preventDefault();
+        const first = this.$?.virtual?.querySelector?.('.grid-row');
+        first?.focus();
+        return;
+      }
+      if (key === 'End') {
+        event.preventDefault();
+        const rows = this.$?.virtual?.querySelectorAll?.('.grid-row');
+        const last = rows && rows[rows.length - 1];
+        last?.focus();
       }
     });
     const columns = this.#getOrderedColumns();
@@ -3515,9 +3539,15 @@ export class CoreGridElement extends HTMLElement {
     const selectionEnabled = this.#shouldRenderSelectionColumn();
     const selection = this.configManager.get().selection || {};
     const groupSelectEnabled = selectionEnabled && selection.mode === 'multi' && selection.groupBehavior === 'toggle-descendants';
+    let colIndex = 1;
     if (groupSelectEnabled) {
       const selCell = document.createElement('div');
       selCell.className = 'grid-cell selection-cell pinned-left';
+      selCell.setAttribute('role', 'gridcell');
+      selCell.setAttribute('aria-colindex', String(colIndex));
+      selCell.dataset.colindex = String(colIndex);
+      selCell.tabIndex = 0;
+      colIndex += 1;
       selCell.dataset.field = SELECTION_FIELD;
       selCell.dataset.pinned = 'left';
       const checkbox = document.createElement('input');
@@ -3548,6 +3578,11 @@ export class CoreGridElement extends HTMLElement {
     columns.forEach((column, index) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell group-cell';
+      cell.setAttribute('role', 'gridcell');
+      cell.setAttribute('aria-colindex', String(colIndex));
+      cell.dataset.colindex = String(colIndex);
+      cell.tabIndex = 0;
+      colIndex += 1;
       this.#decoratePinnedCell(cell, column, rightBoundary);
       this.#applyColumnSizing(cell, column);
       if (column.field === node.field) {

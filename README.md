@@ -42,6 +42,21 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 - `demo/master-detail.html` : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).
 - `demo/editing.html` : démo dédiée à l’édition inline et aux éditeurs extensibles.
 
+## Accessibilité (A11y)
+
+- Rôles et attributs
+  - Conteneur des lignes: `role="treegrid"`, alimente `aria-colcount` et `aria-rowcount`.
+  - Lignes: `role="row"`, `aria-rowindex`.
+  - Lignes de groupe: `role="row"`, `aria-level` (niveau), `aria-expanded` (état).
+  - Cellules: `role="gridcell"`, `aria-colindex`, navigation “roving” par `tabIndex`.
+- Clavier
+  - Groupes: Enter/Espace (toggle), →/← (ouvrir/fermer), ↑/↓ (ligne précédente/suivante), Home/End (première/dernière ligne).
+  - Cellules: F2/Enter (éditer), ←/→ (cellule précédente/suivante), ↑/↓ (même colonne ligne précédente/suivante), Home/End (première/dernière cellule de la ligne).
+- Focus management
+  - Les lignes de groupe et cellules sont focusables (tabIndex géré); la navigation conserve l’alignement par `data-colindex`.
+- Notes
+  - Les attributs ARIA se mettent à jour lors des repaints (ex: expansion de groupes).
+
 ## Modes supportés
 
 - **Client-side (managed)** : pagination/tri/filtre opérés dans la grille avec virtualisation.
