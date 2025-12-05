@@ -146,6 +146,57 @@ showAllBtn.addEventListener('click', () => {
   refreshState();
 });
 
+// A11y helpers
+(() => {
+  const focusBtn = document.getElementById('a11y-focus');
+  const focusVisibleBtn = document.getElementById('a11y-focus-visible');
+  const ariaLogBtn = document.getElementById('a11y-aria-log');
+  if (focusBtn) {
+    focusBtn.addEventListener('click', () => {
+      const firstRow = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row');
+      firstRow?.focus?.();
+    });
+  }
+  if (focusVisibleBtn) {
+    let injected = false;
+    focusVisibleBtn.addEventListener('click', () => {
+      if (injected) return;
+      injected = true;
+      const style = document.createElement('style');
+      style.textContent = `
+        .grid-row:focus, .grid-cell:focus {
+          outline: 2px solid var(--core-grid-accent) !important;
+          outline-offset: -1px;
+        }
+      `;
+      grid.shadowRoot?.appendChild(style);
+      focusVisibleBtn.disabled = true;
+    });
+  }
+  if (ariaLogBtn) {
+    ariaLogBtn.addEventListener('click', () => {
+      const rows = grid.shadowRoot?.querySelector('.grid-rows');
+      const meta = {
+        role: rows?.getAttribute('role'),
+        colCount: rows?.getAttribute('aria-colcount'),
+        rowCount: rows?.getAttribute('aria-rowcount')
+      };
+      const firstRow = grid.shadowRoot?.querySelector('.grid-row');
+      const sample = firstRow
+        ? {
+            rowRole: firstRow.getAttribute('role'),
+            rowIndex: firstRow.getAttribute('aria-rowindex'),
+            level: firstRow.getAttribute('aria-level'),
+            expanded: firstRow.getAttribute('aria-expanded')
+          }
+        : null;
+      // eslint-disable-next-line no-console
+      console.log('[A11y]', meta, sample);
+      alert('Voir la console (A11y)');
+    });
+  }
+})();
+
 window.grid = grid;
 
 // Extra demo actions for Column Manager / API
