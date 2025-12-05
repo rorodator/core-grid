@@ -242,6 +242,130 @@ export const baseStyles = `
   gap: 4px;
 }
 
+/* Column Manager popup */
+.column-manager {
+  position: absolute;
+  z-index: 32;
+  min-width: 280px;
+  width: 300px;
+  /* Column Manager layout tokens */
+  --cm-col-drag: 20px;
+  --cm-col-visible: 24px;
+  --cm-col-pin: 96px;
+  --cm-gap: 8px;
+  top: var(--core-grid-header-height, 48px);
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--core-grid-bg);
+  color: var(--core-grid-header-color);
+  border: 1px solid var(--core-grid-border-color);
+  border-left: none;
+  border-top: none;
+  border-bottom: none;
+  border-radius: 8px;
+  box-shadow: 0 12px 24px rgba(0,0,0,0.35);
+  padding: 8px;
+  pointer-events: auto;
+}
+.column-manager .cm-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-height: 0; /* avoid flex overflow */
+}
+.column-manager .cm-title {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  opacity: .9;
+  margin: 2px 0 6px 0;
+}
+.column-manager .cm-head {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: var(--cm-col-drag) 1fr var(--cm-col-visible) var(--cm-col-pin);
+  align-items: center;
+  gap: var(--cm-gap);
+  padding: 4px 4px 6px 4px;
+  background: linear-gradient(180deg, var(--core-grid-bg) 0%, var(--core-grid-bg) 70%, transparent 100%);
+  border-bottom: 1px solid var(--core-grid-border-color);
+  z-index: 1;
+  font-size: 11px;
+  color: var(--core-grid-header-color);
+  opacity: .85;
+}
+.column-manager .cm-head-visible,
+.column-manager .cm-head-pin {
+  text-align: center;
+  user-select: none;
+}
+.column-manager .cm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.column-manager .cm-row {
+  display: grid;
+  grid-template-columns: var(--cm-col-drag) 1fr var(--cm-col-visible) var(--cm-col-pin);
+  align-items: center;
+  gap: var(--cm-gap);
+  padding: 6px 4px;
+  border: 1px solid var(--core-grid-border-color);
+  border-radius: 6px;
+  background: transparent;
+}
+.column-manager .cm-row.dragging {
+  opacity: .8;
+  border-color: var(--core-grid-accent);
+}
+.column-manager .cm-drag {
+  cursor: grab;
+  user-select: none;
+  text-align: center;
+  opacity: .7;
+}
+.column-manager .cm-label {
+  font-size: var(--core-grid-font-size);
+}
+.column-manager .cm-visible {
+  width: 16px;
+  height: 16px;
+}
+.column-manager .cm-pin {
+  width: var(--cm-col-pin);
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--core-grid-border-color);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.column-manager .cm-actions {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, var(--core-grid-bg) 16px);
+  border-top: 1px solid var(--core-grid-border-color);
+}
+.column-manager .cm-actions button {
+  background: transparent;
+  border: 1px solid var(--core-grid-border-color);
+  color: var(--core-grid-header-color);
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.column-manager .cm-actions button:hover {
+  border-color: var(--core-grid-accent);
+  color: var(--core-grid-accent);
+}
+
 .pin-button {
   background: transparent;
   border: none;

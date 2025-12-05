@@ -112,6 +112,7 @@ export class CoreGridElement extends HTMLElement {
       detailRaf: null
     };
     this.state.detailOpenOrder = [];
+    this.state.activeColumnsManager = null;
     this.columnDragLocked = false;
     this.handleWindowResize = () => {
       this.#applyPinnedOffsets();
@@ -626,6 +627,314 @@ export class CoreGridElement extends HTMLElement {
     exportData({ rows, columns, ...options });
   }
 
+  /**
+   * Returns a normalized column model (ordered, with visibility and pin info).
+   * @returns {Array<{field:string, headerName?:string, hidden?:boolean, pinned?:'left'|'right', width?:number, index:number, groupable?:boolean, filterable?:boolean, editable?:boolean}>}
+   */
+  getColumnsModel() {
+    const columns = this.configManager.getColumns() || [];
+    const order = this.state.columnOrder?.length ? this.state.columnOrder : columns.map((c) => c.field);
+    const byField = new Map(columns.map((c) => [c.field, c]));
+    const ordered = order.map((f) => byField.get(f)).filter(Boolean);
+    const seen = new Set(ordered.map((c) => c.field));
+    columns.forEach((c) => { if (!seen.has(c.field)) ordered.push(c); });
+    return ordered.map((c, idx) => ({
+      field: c.field,
+      headerName: c.headerName,
+      hidden: c.hidden === true,
+      pinned: c.pinned,
+      width: c.width,
+      index: idx,
+      groupable: c.groupable !== false,
+      filterable: c.filterable !== false,
+      editable: c.editable !== false
+    }));
+  }
+
+  /**
+   * Applies a complete columns model (order, visibility, pin, widths).
+   * Order is given by the array order.
+   * @param {Array<{field:string, hidden?:boolean, pinned?:'left'|'right'|undefined, width?:number}>} model
+   */
+  setColumnsModel(model = []) {
+    if (!Array.isArray(model) || !model.length) return;
+    const current = this.configManager.getColumns() || [];
+    const map = new Map(current.map((c) => [c.field, c]));
+    const nextOrder = model.map((m) => m.field).filter((f) => map.has(f));
+    const nextColumns = model.map((m) => {
+      const base = map.get(m.field);
+      if (!base) return null;
+      const pinned = !m.pinned || m.pinned === 'none' ? undefined : m.pinned;
+      const width = typeof m.width === 'number' ? Math.max(60, Math.floor(m.width)) : base.width;
+      return {
+        ...base,
+        hidden: m.hidden === true,
+        pinned,
+        width
+      };
+    }).filter(Boolean);
+    // append any untouched columns
+    current.forEach((c) => {
+      if (!nextOrder.includes(c.field)) {
+        nextColumns.push({ ...c });
+      }
+    });
+    this.updateColumns(nextColumns);
+    this.state.columnOrder = nextColumns.map((c) => c.field);
+    this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  /**
+   * Sets the order of columns by fields.
+   * @param {string[]} order
+   */
+  setColumnOrder(order = []) {
+    if (!Array.isArray(order) || !order.length) return;
+    const columns = this.configManager.getColumns() || [];
+    const map = new Map(columns.map((c) => [c.field, c]));
+    const reordered = order.map((f) => map.get(f)).filter(Boolean);
+    columns.forEach((c) => { if (!order.includes(c.field)) reordered.push(c); });
+    this.updateColumns(reordered);
+    this.state.columnOrder = reordered.map((c) => c.field);
+    this.#emit('column-order-change', { columns: reordered });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  /**
+   * Sets visibility for a single column.
+   * @param {string} field
+   * @param {boolean} visible
+   */
+  setColumnVisibility(field, visible) {
+    if (!field) return;
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      c.field === field ? { ...c, hidden: visible === false } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('column-visibility-change', { field, hidden: visible === false });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  showColumns(fields = []) {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      set.has(c.field) ? { ...c, hidden: false } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  hideColumns(fields = []) {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      set.has(c.field) ? { ...c, hidden: true } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  pinColumns(fields = [], pos = 'left') {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const pinned = pos === 'right' ? 'right' : 'left';
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      set.has(c.field) ? { ...c, pinned } : c
+    ));
+    this.updateColumns(columns);
+    fields.forEach((f) => this.#emit('column-pin-change', { field: f, pinned }));
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  unpinColumns(fields = []) {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => {
+      if (!set.has(c.field)) return c;
+      const copy = { ...c };
+      delete copy.pinned;
+      return copy;
+    });
+    this.updateColumns(columns);
+    fields.forEach((f) => this.#emit('column-pin-change', { field: f, pinned: undefined }));
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  setColumnWidth(field, width) {
+    if (!field || typeof width !== 'number') return;
+    const w = Math.max(60, Math.floor(width));
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      c.field === field ? { ...c, width: w } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('column-resize', { columns });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  openColumnsManager() {
+    this.#openColumnsManager(this.$?.toolbar?.querySelector?.('[data-action="columns-manager"]') || this.$?.toolbar);
+  }
+
+  closeColumnsManager() {
+    this.#closeColumnsManager();
+  }
+
+  /**
+   * Returns a serializable snapshot of the current UI state (columns, order, widths, visibility,
+   * sorting, filters, grouping, detail open keys, selection, pagination).
+   * Intended for persistence via localStorage and later restoration with setState().
+   * @returns {object}
+   */
+  getState() {
+    const config = this.configManager.get();
+    const ordered = this.state.columnOrder && this.state.columnOrder.length
+      ? this.state.columnOrder.slice()
+      : (config.columns || []).map((c) => c.field);
+    const columns = (config.columns || []).map((c) => ({
+      field: c.field,
+      width: c.width || null,
+      pinned: c.pinned || null,
+      hidden: c.hidden === true
+    }));
+    const sorting = this.dataController.sortModel || [];
+    const filters = this.dataController.getFilterModel ? this.dataController.getFilterModel() : {};
+    const grouping = config.grouping || {};
+    const expandedKeys = this.getExpandedKeys?.() || [];
+    const detail = config.detail || {};
+    const openDetailKeys = this.getOpenDetailKeys?.() || [];
+    const pagination = config.pagination || {};
+    const selection = this.selectionController?.getSelectedKeys?.() || [];
+    return {
+      columns,
+      columnOrder: ordered,
+      sorting,
+      filters,
+      grouping: {
+        enabled: grouping.enabled === true,
+        columns: (grouping.columns || []).slice(),
+        expandedKeys,
+        filterText: grouping.filterText || '',
+        filterBy: grouping.filterBy || undefined,
+        filterNormalize: grouping.filterNormalize || undefined
+      },
+      detail: {
+        enabled: detail.enabled === true,
+        openKeys: openDetailKeys
+      },
+      pagination: {
+        enabled: pagination.enabled !== false,
+        page: pagination.page || 1,
+        pageSize: pagination.pageSize || 50
+      },
+      selection
+    };
+  }
+
+  /**
+   * Applies a previously captured state (see getState()).
+   * This merges into the current configuration and triggers a render.
+   * @param {object} state
+   */
+  setState(state = {}) {
+    if (!state || typeof state !== 'object') return;
+    const currentCols = this.configManager.getColumns().map((c) => ({ ...c }));
+    // Merge column props by field
+    if (Array.isArray(state.columns)) {
+      const map = new Map(currentCols.map((c) => [c.field, c]));
+      state.columns.forEach((entry) => {
+        const col = map.get(entry.field);
+        if (!col) return;
+        if (typeof entry.width === 'number') col.width = entry.width;
+        if (entry.pinned === 'left' || entry.pinned === 'right' || entry.pinned === null) {
+          col.pinned = entry.pinned || undefined;
+        }
+        if (typeof entry.hidden === 'boolean') col.hidden = entry.hidden;
+      });
+    }
+    // Apply column order (reorder columns array)
+    let nextColumns = currentCols;
+    if (Array.isArray(state.columnOrder) && state.columnOrder.length) {
+      const map = new Map(currentCols.map((c) => [c.field, c]));
+      nextColumns = state.columnOrder.map((f) => map.get(f)).filter(Boolean);
+      // append any missing (new) columns
+      currentCols.forEach((c) => { if (!state.columnOrder.includes(c.field)) nextColumns.push(c); });
+    }
+    const payload = { columns: nextColumns };
+    // Sorting / Filters
+    if (Array.isArray(state.sorting)) {
+      this.dataController.setSortModel(state.sorting);
+    }
+    if (state.filters && typeof state.filters === 'object') {
+      this.dataController.setFilterModel(state.filters);
+    }
+    // Grouping
+    if (state.grouping && typeof state.grouping === 'object') {
+      payload.grouping = {
+        ...this.configManager.get().grouping,
+        enabled: state.grouping.enabled === true,
+        columns: Array.isArray(state.grouping.columns) ? state.grouping.columns.filter(Boolean) : undefined,
+        filterText: state.grouping.filterText || '',
+        filterBy: state.grouping.filterBy || this.configManager.get().grouping.filterBy,
+        filterNormalize: state.grouping.filterNormalize || this.configManager.get().grouping.filterNormalize
+      };
+      if (Array.isArray(state.grouping.expandedKeys)) {
+        this.setExpandedKeys?.(state.grouping.expandedKeys);
+      }
+    }
+    // Detail
+    if (state.detail && typeof state.detail === 'object') {
+      payload.detail = {
+        ...this.configManager.get().detail,
+        enabled: state.detail.enabled === true
+      };
+      if (Array.isArray(state.detail.openKeys)) {
+        this.openDetails?.(state.detail.openKeys);
+      }
+    }
+    // Pagination
+    if (state.pagination && typeof state.pagination === 'object') {
+      payload.pagination = {
+        ...this.configManager.get().pagination,
+        enabled: state.pagination.enabled !== false,
+        page: Math.max(1, Number(state.pagination.page) || 1),
+        pageSize: Math.max(1, Number(state.pagination.pageSize) || 50)
+      };
+    }
+    // Selection
+    if (Array.isArray(state.selection)) {
+      const rows = this.dataController.getRows();
+      const keySet = new Set(state.selection);
+      this.selectionController.clear();
+      rows.forEach((row) => {
+        const key = this.selectionController.getKey(row);
+        if (keySet.has(key)) {
+          this.selectionController.setRowSelected(row, true);
+        }
+      });
+    }
+    this.updateConfig(payload);
+  }
+
   #resolveExportRows(scope) {
     const allRows = this.dataController.getAllRows?.() || this.configManager.get().data || [];
     const displayedRows = this.#getDisplayRows();
@@ -908,7 +1217,20 @@ export class CoreGridElement extends HTMLElement {
       if (action === 'export-xls') {
         this.#handleExportRequest('xls', button);
       }
+      if (action === 'columns-manager') {
+        this.#toggleColumnsManager(button);
+      }
     });
+    // Ensure a "Columns" button exists on the left area
+    const left = this.$?.toolbar?.querySelector?.('.toolbar-left');
+    if (left && !left.querySelector('[data-action="columns-manager"]')) {
+      const btn = document.createElement('button');
+      const labels = this.configManager.get().labels || {};
+      const cm = labels.columnManager || {};
+      btn.textContent = cm.title || 'Columns';
+      btn.dataset.action = 'columns-manager';
+      left.appendChild(btn);
+    }
   }
 
   #bindGroupPanel() {
@@ -1472,6 +1794,106 @@ export class CoreGridElement extends HTMLElement {
     requestAnimationFrame(() => buttons[0]?.focus());
   }
 
+  #openColumnMenu(anchorCell, column) {
+    // Close other popovers
+    this.#closePinPopover(true);
+    this.#closeFilterPopover(true);
+    if (this.state.activeColumnMenu?.element) {
+      this.state.activeColumnMenu.element.remove();
+      this.state.activeColumnMenu = null;
+    }
+    const menu = document.createElement('div');
+    // Reuse pin-popover styles for consistency
+    menu.className = 'pin-popover';
+    const addBtn = (label, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handler();
+        this.#closeColumnMenu();
+      });
+      menu.appendChild(button);
+    };
+    addBtn('Auto-fit column width', () => this.#autoFitColumn(column.field));
+    addBtn('Hide column', () => this.#setColumnHidden(column.field, true));
+    menu.addEventListener('mousedown', (e) => e.stopPropagation());
+    menu.addEventListener('click', (e) => e.stopPropagation());
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.#closeColumnMenu();
+      }
+    });
+    this.$.popovers.appendChild(menu);
+    this.state.activeColumnMenu = { element: menu, anchor: anchorCell };
+    this.#repositionColumnMenu();
+  }
+
+  #closeColumnMenu() {
+    if (!this.state.activeColumnMenu?.element) return;
+    this.state.activeColumnMenu.element.remove();
+    this.state.activeColumnMenu = null;
+  }
+
+  #repositionColumnMenu() {
+    const menuState = this.state.activeColumnMenu;
+    if (!menuState?.element || !menuState.anchor) return;
+    const rootRect = this.$.root.getBoundingClientRect();
+    const anchorRect = menuState.anchor.getBoundingClientRect();
+    const left = Math.max(0, Math.min(
+      anchorRect.left - rootRect.left,
+      (this.$?.root?.clientWidth || rootRect.width) - menuState.element.offsetWidth
+    ));
+    const headerRect = this.$.header.getBoundingClientRect();
+    const top = headerRect.bottom - rootRect.top + 4;
+    menuState.element.style.left = `${left}px`;
+    menuState.element.style.top = `${top}px`;
+  }
+
+  #setColumnHidden(field, hidden = true) {
+    const columns = (this.configManager.getColumns() || []).map((col) => (
+      col.field === field ? { ...col, hidden: hidden === true } : col
+    ));
+    this.updateConfig({ columns });
+  }
+
+  #autoFitColumn(field) {
+    const columns = this.configManager.getColumns() || [];
+    const column = columns.find((c) => c.field === field);
+    if (!column) return;
+    const measureHost = document.createElement('div');
+    measureHost.style.position = 'absolute';
+    measureHost.style.visibility = 'hidden';
+    measureHost.style.left = '-10000px';
+    measureHost.style.top = '0';
+    measureHost.style.whiteSpace = 'nowrap';
+    measureHost.style.font = getComputedStyle(this.$.root).font;
+    this.shadowRoot.appendChild(measureHost);
+    const span = document.createElement('span');
+    measureHost.appendChild(span);
+    const sampleStrings = [];
+    // Header label
+    sampleStrings.push(String(column.headerName || column.field));
+    // Sample visible rows
+    const rows = this.#getDisplayRows().filter((r) => !r.__group && !r.__detail);
+    for (let i = 0; i < Math.min(rows.length, 50); i += 1) {
+      sampleStrings.push(String(rows[i]?.[field] ?? ''));
+    }
+    let max = 0;
+    sampleStrings.forEach((s) => {
+      span.textContent = s;
+      max = Math.max(max, span.offsetWidth);
+    });
+    measureHost.remove();
+    // Add padding and a small buffer
+    const padding = 16 + 16; // left/right paddings approximation
+    const width = Math.max(60, Math.min(600, Math.ceil(max + padding)));
+    const next = columns.map((c) => (c.field === field ? { ...c, width } : c));
+    this.updateConfig({ columns: next });
+  }
+
   #closePinPopover(silent = false) {
     if (!this.state.activePinElement) return;
     this.state.activePinElement.remove();
@@ -1486,6 +1908,182 @@ export class CoreGridElement extends HTMLElement {
     if (!silent && closedField) {
       this.#emit('pin-menu-close', { field: closedField });
     }
+  }
+
+  /**
+   * Opens/closes the Column Manager popup.
+   */
+  #toggleColumnsManager(anchor) {
+    if (this.state.activeColumnsManager?.element) {
+      this.#closeColumnsManager();
+      return;
+    }
+    this.#openColumnsManager(anchor);
+  }
+
+  #openColumnsManager(anchor) {
+    this.#closeColumnsManager(true);
+    const labels = this.configManager.get().labels || {};
+    const cmLabels = labels.columnManager || {};
+    const popup = document.createElement('div');
+    popup.className = 'column-manager';
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-label', cmLabels.title || 'Column manager');
+
+    const title = document.createElement('div');
+    title.className = 'cm-title';
+    title.textContent = cmLabels.title || 'Columns';
+    popup.appendChild(title);
+
+    // Scrollable area containing the sticky head and the list
+    const scroll = document.createElement('div');
+    scroll.className = 'cm-scroll';
+    popup.appendChild(scroll);
+
+    // Sticky head to label controls (visibility / pin)
+    const head = document.createElement('div');
+    head.className = 'cm-head';
+    const headDrag = document.createElement('span');
+    headDrag.className = 'cm-drag';
+    headDrag.textContent = '';
+    const headLabel = document.createElement('span');
+    headLabel.className = 'cm-label';
+    headLabel.textContent = '';
+    const headVisible = document.createElement('span');
+    headVisible.className = 'cm-head-visible';
+    headVisible.textContent = '👁';
+    headVisible.title = cmLabels.visible || 'Visible';
+    headVisible.setAttribute('aria-hidden', 'true');
+    const headPin = document.createElement('span');
+    headPin.className = 'cm-head-pin';
+    headPin.textContent = '📌';
+    headPin.title = cmLabels.pin || 'Pin';
+    headPin.setAttribute('aria-hidden', 'true');
+    head.append(headDrag, headLabel, headVisible, headPin);
+    scroll.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'cm-list';
+    scroll.appendChild(list);
+
+    const columns = this.configManager.getColumns() || [];
+    const order = this.state.columnOrder?.length ? this.state.columnOrder.slice() : columns.map((c) => c.field);
+    const byField = new Map(columns.map((c) => [c.field, c]));
+    const ordered = order.map((f) => byField.get(f)).filter(Boolean);
+    const seen = new Set(ordered.map((c) => c.field));
+    columns.forEach((c) => { if (!seen.has(c.field)) ordered.push(c); });
+
+    const makeRow = (col) => {
+      const row = document.createElement('div');
+      row.className = 'cm-row';
+      row.draggable = true;
+      row.dataset.field = col.field;
+      const drag = document.createElement('span');
+      drag.className = 'cm-drag';
+      drag.textContent = '⋮⋮';
+      const label = document.createElement('span');
+      label.className = 'cm-label';
+      label.textContent = col.headerName || col.field;
+      const visible = document.createElement('input');
+      visible.type = 'checkbox';
+      visible.className = 'cm-visible';
+      visible.checked = col.hidden !== true;
+      visible.title = cmLabels.visible || 'Visible';
+      const pin = document.createElement('select');
+      pin.className = 'cm-pin';
+      [
+        { value: 'none', label: cmLabels.pinNone || 'None' },
+        { value: 'left', label: cmLabels.pinLeft || 'Left' },
+        { value: 'right', label: cmLabels.pinRight || 'Right' }
+      ].forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if ((col.pinned || 'none') === opt.value) o.selected = true;
+        pin.appendChild(o);
+      });
+      row.append(drag, label, visible, pin);
+      return row;
+    };
+    ordered.forEach((c) => list.appendChild(makeRow(c)));
+
+    let dragSrc = null;
+    list.addEventListener('dragstart', (e) => {
+      const row = e.target.closest('.cm-row');
+      if (!row) return;
+      dragSrc = row;
+      row.classList.add('dragging');
+      e.dataTransfer?.setData('text/plain', row.dataset.field);
+    });
+    list.addEventListener('dragend', (e) => {
+      e.target.closest('.cm-row')?.classList.remove('dragging');
+      dragSrc = null;
+    });
+    list.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      const over = e.target.closest('.cm-row');
+      if (!over || !dragSrc || over === dragSrc) return;
+      const rect = over.getBoundingClientRect();
+      const insertBefore = (e.clientY - rect.top) < rect.height / 2;
+      list.insertBefore(dragSrc, insertBefore ? over : over.nextSibling);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'cm-actions';
+    const applyBtn = document.createElement('button');
+    applyBtn.textContent = cmLabels.apply || 'Apply';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = cmLabels.close || 'Close';
+    actions.append(applyBtn, cancelBtn);
+    popup.appendChild(actions);
+
+    applyBtn.addEventListener('click', () => {
+      const rows = Array.from(list.querySelectorAll('.cm-row'));
+      const nextOrder = rows.map((r) => r.dataset.field).filter(Boolean);
+      const nextColumns = (this.configManager.getColumns() || []).map((col) => {
+        const row = rows.find((r) => r.dataset.field === col.field);
+        if (!row) return col;
+        const visible = row.querySelector('.cm-visible');
+        const pinSel = row.querySelector('.cm-pin');
+        const pinned = pinSel.value === 'none' ? undefined : pinSel.value;
+        return { ...col, hidden: !visible.checked, pinned };
+      });
+      const map = new Map(nextColumns.map((c) => [c.field, c]));
+      const reordered = nextOrder.map((f) => map.get(f)).filter(Boolean);
+      nextColumns.forEach((c) => { if (!nextOrder.includes(c.field)) reordered.push(c); });
+      this.updateColumns(reordered);
+      this.state.columnOrder = reordered.map((c) => c.field);
+      this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+      this.#closeColumnsManager();
+      this.#renderHeader();
+      this.#applyPinnedOffsets();
+      this.#paintRows();
+    });
+    cancelBtn.addEventListener('click', () => this.#closeColumnsManager());
+
+    this.$.popovers.appendChild(popup);
+    this.state.activeColumnsManager = { element: popup, anchor };
+    this.#repositionColumnsManager();
+    requestAnimationFrame(() => popup.querySelector('.cm-visible')?.focus());
+  }
+
+  #repositionColumnsManager() {
+    const st = this.state.activeColumnsManager;
+    if (!st?.element || !this.$?.root) return;
+    const rootRect = this.$.root.getBoundingClientRect();
+    const headerRect = this.$.header.getBoundingClientRect();
+    const left = 0;
+    const top = headerRect.bottom - rootRect.top;
+    st.element.style.left = `${left}px`;
+    st.element.style.top = `${top}px`;
+    st.element.style.bottom = `0px`;
+    st.element.style.width = `300px`;
+  }
+
+  #closeColumnsManager() {
+    if (!this.state.activeColumnsManager?.element) return;
+    this.state.activeColumnsManager.element.remove();
+    this.state.activeColumnsManager = null;
   }
 
   #repositionPinPopover() {
@@ -1665,13 +2263,23 @@ export class CoreGridElement extends HTMLElement {
     };
     const selectionEnabled = this.#shouldRenderSelectionColumn();
     const detailCaretColumn = this.#shouldRenderDetailCaretColumn();
+    // a11y: expose column count
+    const visibleColCount = ordered.length + (selectionEnabled ? 1 : 0) + (detailCaretColumn ? 1 : 0);
+    if (this.$?.rows) {
+      this.$.rows.setAttribute('aria-colcount', String(visibleColCount));
+    }
     // Render selection checkbox column first (if enabled), then caret column
     if (selectionEnabled) {
       const selectionHeaderCell = this.#renderSelectionHeaderCell();
+      selectionHeaderCell.setAttribute('role', 'columnheader');
+      selectionHeaderCell.setAttribute('aria-colindex', '1');
       this.$.headerLeft.appendChild(selectionHeaderCell);
     }
     if (detailCaretColumn) {
       const caretHeaderCell = this.#renderDetailCaretHeaderCell();
+      const colIdx = selectionEnabled ? 2 : 1;
+      caretHeaderCell.setAttribute('role', 'columnheader');
+      caretHeaderCell.setAttribute('aria-colindex', String(colIdx));
       this.$.headerLeft.appendChild(caretHeaderCell);
     }
     const currentSort = this.dataController.sortModel || [];
@@ -1687,6 +2295,9 @@ export class CoreGridElement extends HTMLElement {
     ordered.forEach((column, index) => {
       const cell = document.createElement('div');
       cell.className = 'grid-header-cell';
+      cell.setAttribute('role', 'columnheader');
+      const baseIndex = (selectionEnabled ? 1 : 0) + (detailCaretColumn ? 1 : 0);
+      cell.setAttribute('aria-colindex', String(baseIndex + index + 1));
       const isGroupedColumn = groupingOrder?.has(column.field);
       const canDrag = column.enableColumnDrag !== false && (!this.#isGroupingEnabled() || !isGroupedColumn);
       cell.draggable = canDrag;
@@ -2428,6 +3039,11 @@ export class CoreGridElement extends HTMLElement {
     this.$.virtual.style.cssText = `transform: translateY(${offsetY}px);`;
     this.$.virtual.innerHTML = '';
     this.$.virtual.appendChild(fragment);
+    // a11y: update rowcount metadata for screen readers
+    const totalRows = baseRows.length;
+    if (this.$?.rows) {
+      this.$.rows.setAttribute('aria-rowcount', String(totalRows));
+    }
     // Update empty state from data controller
     const hasAny = (this.dataController.getRows()?.length || 0) > 0;
     this.$.empty.hidden = hasAny;
@@ -2447,6 +3063,8 @@ export class CoreGridElement extends HTMLElement {
     const rowEl = document.createElement('div');
     rowEl.className = 'grid-row';
     rowEl.style.height = `${this.configManager.get().rowHeight}px`;
+    rowEl.setAttribute('role', 'row');
+    rowEl.setAttribute('aria-rowindex', String(rowIndex + 1));
     if (this.selectionController.isSelected(row)) {
       rowEl.classList.add('selected');
     }
@@ -2464,11 +3082,22 @@ export class CoreGridElement extends HTMLElement {
     const selectionEnabled = this.#shouldRenderSelectionColumn();
     const detailCaretColumn = this.#shouldRenderDetailCaretColumn();
     // Render selection cell first (if enabled), then caret column
+    let colIndex = 1;
     if (selectionEnabled) {
-      rowEl.appendChild(this.#renderSelectionCell(row));
+      const sel = this.#renderSelectionCell(row);
+      sel.setAttribute('role', 'gridcell');
+      sel.setAttribute('aria-colindex', String(colIndex));
+      sel.dataset.colindex = String(colIndex);
+      colIndex += 1;
+      rowEl.appendChild(sel);
     }
     if (detailCaretColumn) {
-      rowEl.appendChild(this.#renderDetailCaretCell(row, rowIndex));
+      const caretCell = this.#renderDetailCaretCell(row, rowIndex);
+      caretCell.setAttribute('role', 'gridcell');
+      caretCell.setAttribute('aria-colindex', String(colIndex));
+      caretCell.dataset.colindex = String(colIndex);
+      colIndex += 1;
+      rowEl.appendChild(caretCell);
     }
     const columns = this.#getOrderedColumns();
     const firstGroupField = this.#getGroupingOrder()[0];
@@ -2477,6 +3106,10 @@ export class CoreGridElement extends HTMLElement {
     columns.forEach((column) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell';
+      cell.setAttribute('role', 'gridcell');
+      cell.setAttribute('aria-colindex', String(colIndex));
+      cell.dataset.colindex = String(colIndex);
+      colIndex += 1;
       this.#decoratePinnedCell(cell, column, rightBoundary);
       this.#applyColumnSizing(cell, column);
       if (this.#isGroupingEnabled() && firstGroupField && column.field === firstGroupField) {
@@ -2617,6 +3250,24 @@ export class CoreGridElement extends HTMLElement {
           if (ev.key === 'F2' || ev.key === 'Enter') {
             ev.preventDefault();
             startEdit();
+          }
+          // Basic cell-to-cell navigation
+          if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+            ev.preventDefault();
+            const current = Number(cell.dataset.colindex || '1');
+            const nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
+            const target = rowEl.querySelector(`.grid-cell,[data-field="${SELECTION_FIELD}"]`);
+            const next = rowEl.querySelector(`[data-colindex="${nextIndex}"]`);
+            if (next) next.focus();
+          }
+          if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            const current = Number(cell.dataset.colindex || '1');
+            const sibling = ev.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
+            if (sibling && sibling.classList.contains('grid-row')) {
+              const next = sibling.querySelector(`[data-colindex="${current}"]`);
+              if (next) next.focus();
+            }
           }
         });
       }
@@ -3119,6 +3770,8 @@ export class CoreGridElement extends HTMLElement {
     let ordered = order.length
       ? order.map((field) => columns.find((column) => column.field === field)).filter(Boolean)
       : columns.slice();
+    // filter hidden columns
+    ordered = ordered.filter((col) => col.hidden !== true);
     if (this.#isGroupingEnabled()) {
       const groupingOrder = this.#getGroupingOrder();
       const seen = new Set();

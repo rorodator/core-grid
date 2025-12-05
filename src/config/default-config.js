@@ -40,6 +40,16 @@ export const defaultLabelsByLocale = {
       panelPlaceholder: 'Glissez une colonne ici pour grouper',
       filterPlaceholder: 'Filtrer les groupes…',
       removeChip: 'Retirer'
+    },
+    columnManager: {
+      title: 'Colonnes',
+      apply: 'Appliquer',
+      close: 'Fermer',
+      visible: 'Visible',
+      pin: 'Épingler',
+      pinNone: 'Aucune',
+      pinLeft: 'Gauche',
+      pinRight: 'Droite'
     }
   },
   en: {
@@ -80,6 +90,16 @@ export const defaultLabelsByLocale = {
       panelPlaceholder: 'Drag columns here to group',
       filterPlaceholder: 'Filter groups…',
       removeChip: 'Remove'
+    },
+    columnManager: {
+      title: 'Columns',
+      apply: 'Apply',
+      close: 'Close',
+      visible: 'Visible',
+      pin: 'Pin',
+      pinNone: 'None',
+      pinLeft: 'Left',
+      pinRight: 'Right'
     }
   }
 };

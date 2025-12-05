@@ -1,0 +1,170 @@
+const grid = document.getElementById('grid');
+const saveBtn = document.getElementById('save');
+const loadBtn = document.getElementById('load');
+const resetBtn = document.getElementById('reset');
+const showAllBtn = document.getElementById('show-all');
+const stateEl = document.getElementById('state');
+
+const STORAGE_KEY = 'demo:grid-state';
+
+const sectors = ['Tech', 'Finance', 'Énergie', 'Santé'];
+const countries = ['France', 'USA', 'Allemagne', 'Espagne', 'Japon'];
+const currencies = ['EUR', 'USD', 'JPY', 'GBP'];
+
+const generateRows = (size = 2500) => {
+  return Array.from({ length: size }).map((_, i) => {
+    const price = Number((Math.random() * 200).toFixed(2));
+    const change = Number(((Math.random() - 0.5) * 4).toFixed(2));
+    return {
+      id: i + 1,
+      symbol: `SYM${String(i + 1).padStart(3, '0')}`,
+      name: `Entreprise ${i + 1}`,
+      sector: sectors[i % sectors.length],
+      country: countries[i % countries.length],
+      currency: currencies[i % currencies.length],
+      price,
+      change,
+      volume: Math.floor(Math.random() * 1_000_000),
+      pe: Number((Math.random() * 30).toFixed(2)),
+      high52: Number((price + Math.random() * 50).toFixed(2)),
+      low52: Number(Math.max(price - Math.random() * 50, 0).toFixed(2))
+    };
+  });
+};
+
+const data = generateRows(5000);
+
+// Light theme tokens
+const lightTheme = {
+  '--core-grid-bg': '#fafafa',
+  '--core-grid-header-bg': '#e1e5ec',
+  '--core-grid-header-color': '#0d1117',
+  '--core-grid-row-bg': '#ffffff',
+  '--core-grid-row-alt-bg': '#f3f4f6',
+  '--core-grid-border-color': '#d0d7e3',
+  '--core-grid-accent': '#2563eb',
+  '--core-grid-row-hover-bg': '#e8ecf5',
+  '--core-grid-row-selected-bg': '#dbeafe',
+  '--core-grid-pin-color': '#2563eb',
+  '--core-grid-filter-bg': '#ffffff',
+  '--core-grid-filter-color': '#0d1117',
+  '--core-grid-filter-border': '#cbd5f5',
+  '--core-grid-pin-popover-bg': '#ffffff',
+  '--core-grid-pin-popover-color': '#0d1117',
+  '--core-grid-pin-popover-border': '#d0d7e3'
+};
+
+const columns = [
+  { field: 'symbol', headerName: 'Symbole', width: 120, pinned: 'left', filterable: true, enablePinning: false },
+  { field: 'name', headerName: 'Nom', width: 220, filterable: true },
+  { field: 'sector', headerName: 'Secteur', filterable: true, filterType: 'multi-select-advanced' },
+  { field: 'country', headerName: 'Pays', width: 140, filterable: true, filterType: 'multi-checkbox', filterParams: { options: countries } },
+  { field: 'currency', headerName: 'Devise', width: 120, filterable: true, filterType: 'options', filterParams: { options: currencies } },
+  { field: 'price', headerName: 'Prix', formatter: ({ value }) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? `€${n.toFixed(2)}` : '€—';
+  }, filterable: true, filterType: 'number-range' },
+  { field: 'change', headerName: 'Variation', formatter: ({ value }) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    const sign = n > 0 ? '+' : '';
+    return `${sign}${n.toFixed(2)}%`;
+  }, filterable: true, filterType: 'number-range' },
+  { field: 'volume', headerName: 'Volume', width: 160, formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR'), filterable: true, filterParams: { operator: 'greaterThan' } },
+  { field: 'pe', headerName: 'P/E', width: 120, formatter: ({ value }) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toFixed(2) : '';
+  } },
+  { field: 'high52', headerName: 'Plus haut 52s', width: 160 },
+  { field: 'low52', headerName: 'Plus bas 52s', width: 160 }
+];
+
+const __applyInitialConfig = () => {
+  grid.setConfig({
+    columns,
+    data,
+    selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
+    pagination: { page: 1, pageSize: 50, totalRows: data.length },
+    locale: 'fr',
+    columnAutoResize: false,
+    toolbar: { visible: false },
+    diagnostics: { visible: true }
+  });
+  // Apply light theme
+  grid.setTheme(lightTheme);
+};
+if (typeof grid.setConfig === 'function') {
+  __applyInitialConfig();
+} else {
+  customElements.whenDefined('core-grid').then(() => {
+    setTimeout(__applyInitialConfig, 0);
+  });
+}
+
+const refreshState = () => {
+  try {
+    const s = grid.getState?.();
+    stateEl.textContent = JSON.stringify(s, null, 2);
+  } catch (e) {
+    stateEl.textContent = 'State indisponible';
+  }
+};
+refreshState();
+grid.addEventListener('selection-changed', refreshState);
+grid.addEventListener('group-expandedkeys-change', refreshState);
+grid.addEventListener('detail-openkeys-change', refreshState);
+
+saveBtn.addEventListener('click', () => {
+  try {
+    const s = grid.getState?.();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    alert('État sauvegardé');
+  } catch {}
+});
+
+loadBtn.addEventListener('click', () => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    grid.setState?.(s);
+    refreshState();
+  } catch {}
+});
+
+resetBtn.addEventListener('click', () => {
+  grid.setConfig({ columns, data });
+  localStorage.removeItem(STORAGE_KEY);
+  refreshState();
+});
+
+showAllBtn.addEventListener('click', () => {
+  const fields = (grid.configManager.get().columns || []).map((c) => c.field);
+  grid.showColumns(fields);
+  // ensure immediate paint in case diff is noop for some columns
+  grid.repaint?.();
+  refreshState();
+});
+
+window.grid = grid;
+
+// Extra demo actions for Column Manager / API
+(() => {
+  const container = document.querySelector('.panel .actions');
+  if (!container) return;
+  const btnOpen = document.createElement('button');
+  btnOpen.textContent = 'Ouvrir gestionnaire colonnes';
+  btnOpen.addEventListener('click', () => grid.openColumnsManager());
+  container.appendChild(btnOpen);
+
+  const btnApiDemo = document.createElement('button');
+  btnApiDemo.textContent = 'Démo API: cacher "Devise" et pinner "Prix" à droite';
+  btnApiDemo.addEventListener('click', () => {
+    grid.hideColumns(['currency']);
+    grid.pinColumns(['price'], 'right');
+    refreshState();
+  });
+  container.appendChild(btnApiDemo);
+})();
+
+
