@@ -154,15 +154,23 @@ showAllBtn.addEventListener('click', () => {
   if (focusBtn) {
     focusBtn.addEventListener('click', () => {
       const firstRow = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row');
-      firstRow?.focus?.();
+      const firstCell = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row [data-colindex="1"]');
+      (firstCell || firstRow)?.focus?.();
     });
   }
   if (focusVisibleBtn) {
-    let injected = false;
+    const STYLE_ID = 'a11y-focus-style';
+    const setLabel = (on) => { try { focusVisibleBtn.textContent = on ? 'Focus visible: ON' : 'Focus visible: OFF'; } catch {} };
+    setLabel(!!grid.shadowRoot?.getElementById?.(STYLE_ID));
     focusVisibleBtn.addEventListener('click', () => {
-      if (injected) return;
-      injected = true;
+      const existing = grid.shadowRoot?.getElementById?.(STYLE_ID);
+      if (existing) {
+        existing.remove();
+        setLabel(false);
+        return;
+      }
       const style = document.createElement('style');
+      style.id = STYLE_ID;
       style.textContent = `
         .grid-row:focus, .grid-cell:focus {
           outline: 2px solid var(--core-grid-accent) !important;
@@ -170,7 +178,7 @@ showAllBtn.addEventListener('click', () => {
         }
       `;
       grid.shadowRoot?.appendChild(style);
-      focusVisibleBtn.disabled = true;
+      setLabel(true);
     });
   }
   if (ariaLogBtn) {
