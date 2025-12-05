@@ -153,14 +153,18 @@ showAllBtn.addEventListener('click', () => {
   const ariaLogBtn = document.getElementById('a11y-aria-log');
   if (focusBtn) {
     focusBtn.addEventListener('click', () => {
-      const firstRow = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row');
-      const firstCell = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row [data-colindex="1"]');
-      const target = firstCell || firstRow;
-      if (target) {
-        target.focus();
-        // Fallback scroll for demo (grid also handles focusin)
-        target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-      }
+      const root = grid.shadowRoot;
+      if (!root) return;
+      // Prefer the first data cell (skip selection col) if available
+      const dataCell = root.querySelector('.grid-rows .grid-row [data-colindex="2"]');
+      // Fallbacks: selection checkbox → first cell → row
+      const selCheckbox = root.querySelector('.grid-rows .grid-row .selection-checkbox');
+      const firstCell = root.querySelector('.grid-rows .grid-row [data-colindex="1"]');
+      const firstRow = root.querySelector('.grid-rows .grid-row');
+      const target = dataCell || selCheckbox || firstCell || firstRow;
+      if (!target) return;
+      target.focus?.();
+      target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     });
   }
   if (focusVisibleBtn) {

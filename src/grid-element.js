@@ -160,6 +160,77 @@ export class CoreGridElement extends HTMLElement {
         this.#scrollRowIntoView(row);
       }
     });
+    // Global key capture: enable arrow navigation from selection checkboxes as well
+    this.boundGlobalKeydown = this.boundGlobalKeydown || ((e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      const sel = target.closest?.('.selection-cell');
+      if (!sel) return;
+      const rowEl = sel.closest?.('.grid-row');
+      if (!rowEl || !sel) return;
+      const handleHorizontal = (delta) => {
+        const current = Number(sel.dataset.colindex || '1');
+        const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+        const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+        let targetIndex = current + delta;
+        let targetRow = rowEl;
+        if (targetIndex < 1) {
+          targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+          targetIndex = lastIndex;
+        } else if (targetIndex > lastIndex) {
+          targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+          targetIndex = 1;
+        }
+        const containerRow = targetRow || rowEl;
+        let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+        if (next && next.classList.contains('detail-column')) {
+          let idx = targetIndex + delta;
+          const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+          const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+          if (idx < 1 || idx > last2) {
+            const altRow = delta > 0
+              ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+              : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+            next = altRow?.querySelector?.(`[data-colindex="${delta > 0 ? 1 : last2}"]`) || null;
+          } else {
+            next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+          }
+        }
+        if (next) {
+          e.preventDefault();
+          e.stopPropagation();
+          next.focus();
+          this.#scrollCellIntoView(next);
+          return true;
+        }
+        return false;
+      };
+      const handleVertical = (down) => {
+        const current = Number(sel.dataset.colindex || '1');
+        const sibling = down ? rowEl.nextElementSibling : rowEl.previousElementSibling;
+        if (sibling && sibling.classList.contains('grid-row')) {
+          let next = sibling.querySelector?.(`[data-colindex="${current}"]`);
+          if (next && next.classList.contains('detail-column')) {
+            const cells2 = Array.from(sibling.querySelectorAll('[data-colindex]'));
+            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            next = sibling.querySelector?.('[data-colindex="2"]') || sibling.querySelector?.(`[data-colindex="${Math.min(last2, 2)}"]`);
+          }
+          if (next) {
+            e.preventDefault();
+            e.stopPropagation();
+            next.focus();
+            this.#scrollCellIntoView(next);
+            return true;
+          }
+        }
+        return false;
+      };
+      if (e.key === 'ArrowLeft') { handleHorizontal(-1); return; }
+      if (e.key === 'ArrowRight') { handleHorizontal(1); return; }
+      if (e.key === 'ArrowUp') { handleVertical(false); return; }
+      if (e.key === 'ArrowDown') { handleVertical(true); return; }
+    });
+    this.shadowRoot.addEventListener('keydown', this.boundGlobalKeydown, true);
   }
 
   disconnectedCallback() {
@@ -227,6 +298,19 @@ export class CoreGridElement extends HTMLElement {
     const scroll = this.$.scroll;
     const cellRect = cell.getBoundingClientRect();
     const viewRect = scroll.getBoundingClientRect();
+    // Compute effective horizontal viewport excluding pinned overlays
+    let effLeft = viewRect.left;
+    let effRight = viewRect.right;
+    try {
+      const root = this.$?.root;
+      if (root) {
+        const cs = getComputedStyle(root);
+        const pinnedLeft = parseFloat((cs.getPropertyValue('--core-grid-pinned-left-width') || '0').replace('px', '')) || 0;
+        const pinnedRight = parseFloat((cs.getPropertyValue('--core-grid-pinned-right-width') || '0').replace('px', '')) || 0;
+        effLeft += pinnedLeft;
+        effRight -= pinnedRight;
+      }
+    } catch {}
     // Vertical
     if (cellRect.top < viewRect.top) {
       scroll.scrollTop += (cellRect.top - viewRect.top);
@@ -236,10 +320,10 @@ export class CoreGridElement extends HTMLElement {
     // Horizontal (skip for pinned)
     const pinned = cell.classList.contains('pinned-left') || cell.classList.contains('pinned-right');
     if (!pinned) {
-      if (cellRect.left < viewRect.left) {
-        scroll.scrollLeft += (cellRect.left - viewRect.left);
-      } else if (cellRect.right > viewRect.right) {
-        scroll.scrollLeft += (cellRect.right - viewRect.right);
+      if (cellRect.left < effLeft) {
+        scroll.scrollLeft += (cellRect.left - effLeft);
+      } else if (cellRect.right > effRight) {
+        scroll.scrollLeft += (cellRect.right - effRight);
       }
     }
   }
@@ -1465,6 +1549,7 @@ export class CoreGridElement extends HTMLElement {
 
   #bindScroll() {
     this.$.scroll.addEventListener('scroll', () => {
+      const focusState = this.#rememberFocus();
       this.#updateVirtualRange();
       this.#paintRows();
       if (this.$?.headerScroll) {
@@ -1477,6 +1562,7 @@ export class CoreGridElement extends HTMLElement {
       if (this.state.activePinElement && this.state.activePinAnchor) {
         this.#repositionPinPopover();
       }
+      this.#restoreFocus(focusState);
     });
   }
 
@@ -3199,6 +3285,161 @@ export class CoreGridElement extends HTMLElement {
       sel.setAttribute('role', 'gridcell');
       sel.setAttribute('aria-colindex', String(colIndex));
       sel.dataset.colindex = String(colIndex);
+      // Keyboard support on selection cell/checkbox:
+      const cb = sel.querySelector('.selection-checkbox');
+      if (cb) {
+        // Space/Enter on the cell container toggles the checkbox
+        sel.addEventListener('keydown', (e) => {
+          if (e.key === ' ' || e.key === 'Enter') {
+            e.preventDefault();
+            cb.checked = !cb.checked;
+            cb.dispatchEvent(new Event('change', { bubbles: true }));
+            // Keep focus on checkbox for a11y cues
+            cb.focus();
+            return;
+          }
+          if (e.key === 'Tab') {
+            e.preventDefault();
+            e.stopPropagation();
+            const forward = !e.shiftKey;
+            const current = Number(sel.dataset.colindex || '1');
+            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            let targetIndex = current + (forward ? 1 : -1);
+            let targetRow = rowEl;
+            if (targetIndex > lastIndex) {
+              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+              targetIndex = 1;
+            } else if (targetIndex < 1) {
+              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+              targetIndex = lastIndex;
+            }
+            const containerRow = targetRow || rowEl;
+            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+            if (next && next.classList.contains('detail-column')) {
+              let idx = targetIndex + (forward ? 1 : -1);
+              const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+              if (idx < 1 || idx > last2) {
+                const altRow = forward
+                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+                next = altRow?.querySelector?.(`[data-colindex="${forward ? 1 : last2}"]`) || null;
+              } else {
+                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+              }
+            }
+            if (next) {
+              next.focus();
+              this.#scrollCellIntoView(next);
+            } else if (containerRow && containerRow !== rowEl) {
+              containerRow.focus?.();
+              this.#scrollRowIntoView(containerRow);
+            }
+          }
+        });
+        // Single-Tab moves to next/prev cell directly (skip container)
+        cb.addEventListener('keydown', (e) => {
+          if (e.key === 'Tab') {
+            e.preventDefault();
+            e.stopPropagation();
+            const forward = !e.shiftKey;
+            const current = Number(sel.dataset.colindex || '1');
+            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            let targetIndex = current + (forward ? 1 : -1);
+            let targetRow = rowEl;
+            if (targetIndex > lastIndex) {
+              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+              targetIndex = 1;
+            } else if (targetIndex < 1) {
+              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+              targetIndex = lastIndex;
+            }
+            const containerRow = targetRow || rowEl;
+            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+            // Skip detail caret column if present
+            if (next && next.classList.contains('detail-column')) {
+              let idx = targetIndex + (forward ? 1 : -1);
+              if (idx < 1 || idx > lastIndex) {
+                const altRow = forward
+                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+                if (altRow) {
+                  next = altRow.querySelector?.(`[data-colindex="${forward ? 1 : lastIndex}"]`);
+                } else {
+                  next = null;
+                }
+              } else {
+                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+              }
+            }
+            if (next) {
+              next.focus();
+              this.#scrollCellIntoView(next);
+            } else if (containerRow && containerRow !== rowEl) {
+              containerRow.focus?.();
+              this.#scrollRowIntoView(containerRow);
+            }
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            const current = Number(sel.dataset.colindex || '1');
+            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            let targetIndex = e.key === 'ArrowLeft' ? current - 1 : current + 1;
+            let targetRow = rowEl;
+            if (targetIndex < 1) {
+              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+              targetIndex = lastIndex;
+            } else if (targetIndex > lastIndex) {
+              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+              targetIndex = 1;
+            }
+            const containerRow = targetRow || rowEl;
+            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+            if (next && next.classList.contains('detail-column')) {
+              const delta = e.key === 'ArrowLeft' ? -1 : 1;
+              let idx = targetIndex + delta;
+              const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+              if (idx < 1 || idx > last2) {
+                const altRow = delta > 0
+                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+                next = altRow?.querySelector?.(`[data-colindex="${delta > 0 ? 1 : last2}"]`) || null;
+              } else {
+                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+              }
+            }
+            if (next) {
+              next.focus();
+              this.#scrollCellIntoView(next);
+            } else if (containerRow && containerRow !== rowEl) {
+              containerRow.focus?.();
+              this.#scrollRowIntoView(containerRow);
+            }
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            const current = Number(sel.dataset.colindex || '1');
+            const sibling = e.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
+            if (sibling && sibling.classList.contains('grid-row')) {
+              let next = sibling.querySelector?.(`[data-colindex="${current}"]`);
+              if (next && next.classList.contains('detail-column')) {
+                // Move to first data column if selection column is followed by detail column
+                const cells2 = Array.from(sibling.querySelectorAll('[data-colindex]'));
+                const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+                next = sibling.querySelector?.('[data-colindex="2"]') || sibling.querySelector?.(`[data-colindex="${Math.min(last2, 2)}"]`);
+              }
+              if (next) {
+                next.focus();
+                this.#scrollCellIntoView(next);
+              }
+            }
+          }
+        });
+      }
       colIndex += 1;
       rowEl.appendChild(sel);
     }
@@ -3245,6 +3486,8 @@ export class CoreGridElement extends HTMLElement {
           // link to detail row id if exists
           caret.setAttribute('aria-controls', `detail-for-${key}`);
           // Ensure visibility even if CSS is not updated by providing a glyph
+          // Remove from tab order to avoid an extra Tab stop inside first data cell
+          caret.tabIndex = -1;
           caret.textContent = expanded ? '▾' : '▸';
           const stop = (ev) => {
             ev.stopPropagation();
@@ -3362,17 +3605,107 @@ export class CoreGridElement extends HTMLElement {
             ev.preventDefault();
             startEdit();
           }
+          // Tabbing across cells (keeps focus within grid and ensures scroll)
+          if (ev.key === 'Tab') {
+            ev.preventDefault();
+            const forward = !ev.shiftKey;
+            const current = Number(cell.dataset.colindex || '1');
+            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            let targetIndex = current + (forward ? 1 : -1);
+            let targetRow = rowEl;
+            if (targetIndex > lastIndex) {
+              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+              targetIndex = 1;
+            } else if (targetIndex < 1) {
+              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+              targetIndex = lastIndex;
+            }
+            const containerRow = targetRow || rowEl;
+            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+            // Skip detail caret column if present
+            if (next && next.classList.contains('detail-column')) {
+              let idx = targetIndex + (forward ? 1 : -1);
+              const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+              if (idx < 1 || idx > last2) {
+                const altRow = forward
+                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+                if (altRow) {
+                  next = altRow.querySelector?.(`[data-colindex="${forward ? 1 : last2}"]`);
+                } else {
+                  next = null;
+                }
+              } else {
+                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+              }
+            }
+            if (next) {
+              next.focus();
+              this.#scrollCellIntoView(next);
+            } else if (containerRow && containerRow !== rowEl) {
+              // fallback: focus the row itself if no cell found
+              containerRow.focus?.();
+              this.#scrollRowIntoView(containerRow);
+            } else {
+              // Virtual boundary: try to scroll to bring the next/prev row into view, then focus in RAF
+              const currentAbs = Number(rowEl.getAttribute('aria-rowindex') || '1');
+              const wantedAbs = currentAbs + (forward ? 1 : -1);
+              const delta = this.configManager.get().rowHeight * (forward ? 1 : -1);
+              if (Number.isFinite(wantedAbs) && this.$?.scroll) {
+                this.$.scroll.scrollTop += delta;
+                requestAnimationFrame(() => {
+                  const row = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${wantedAbs}"]`);
+                  const trg = row?.querySelector?.(`[data-colindex="${targetIndex}"]`);
+                  if (trg) {
+                    trg.focus();
+                    this.#scrollCellIntoView(trg);
+                  }
+                });
+              }
+            }
+            return;
+          }
           // Basic cell-to-cell navigation
           if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
             ev.preventDefault();
-            const current = Number(cell.dataset.colindex || '1');
-            const nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
-            const target = rowEl.querySelector(`.grid-cell,[data-field="${SELECTION_FIELD}"]`);
-            const next = rowEl.querySelector(`[data-colindex="${nextIndex}"]`);
-        if (next) {
-          next.focus();
-          this.#scrollCellIntoView(next);
-        }
+          const current = Number(cell.dataset.colindex || '1');
+          const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+          const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+          let nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
+          let containerRow = rowEl;
+          // Wrap to next/prev row when exceeding bounds (align behavior with Tab)
+          if (nextIndex > lastIndex) {
+            containerRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+            nextIndex = 1; // selection column on next row
+          } else if (nextIndex < 1) {
+            containerRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+            nextIndex = lastIndex; // last data column on previous row
+          }
+          containerRow = containerRow || rowEl;
+          let next = containerRow.querySelector?.(`[data-colindex="${nextIndex}"]`);
+          // Skip detail caret column if present
+          if (next && next.classList.contains('detail-column')) {
+            let idx = nextIndex + (ev.key === 'ArrowLeft' ? -1 : 1);
+            const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            if (idx < 1 || idx > last2) {
+              const altRow = (ev.key === 'ArrowRight')
+                ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+              next = altRow?.querySelector?.(`[data-colindex="${ev.key === 'ArrowRight' ? 1 : last2}"]`) || null;
+            } else {
+              next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+            }
+          }
+          if (next) {
+            next.focus();
+            this.#scrollCellIntoView(next);
+          } else if (containerRow && containerRow !== rowEl) {
+            containerRow.focus?.();
+            this.#scrollRowIntoView(containerRow);
+          }
           }
           if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
             ev.preventDefault();
@@ -3549,6 +3882,8 @@ export class CoreGridElement extends HTMLElement {
     cell.style.minWidth = `${width}px`;
     cell.style.maxWidth = `${width}px`;
     cell.style.flexBasis = `${width}px`;
+    // Programmatically focusable for arrow navigation, but not part of tab order
+    cell.tabIndex = -1;
     const detail = this.configManager.get().detail || {};
     if (detail.enabled && detail.showCaret) {
       const key = this.selectionController.getKey(row);
@@ -3559,6 +3894,8 @@ export class CoreGridElement extends HTMLElement {
       caret.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
       caret.setAttribute('aria-expanded', String(expanded));
       caret.setAttribute('aria-controls', `detail-for-${key}`);
+      // Remove from tab order to avoid double-Tab between checkbox and first data cell
+      caret.tabIndex = -1;
       caret.textContent = expanded ? '▾' : '▸';
       const stop = (ev) => {
         if (detail.caretAffectsSelection !== true) {
@@ -3682,6 +4019,107 @@ export class CoreGridElement extends HTMLElement {
       checkbox.addEventListener('change', () => {
         const targetSelected = checkbox.checked;
         this.selectionController.setRowsSelected(descendantRows, targetSelected);
+      });
+      // Keyboard navigation from group selection checkbox
+      checkbox.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          e.stopPropagation();
+          const forward = !e.shiftKey;
+          const current = Number(selCell.dataset.colindex || '1');
+          const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+          const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+          let targetIndex = current + (forward ? 1 : -1);
+          let targetRow = rowEl;
+          if (targetIndex > lastIndex) {
+            targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+            targetIndex = 1;
+          } else if (targetIndex < 1) {
+            targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+            targetIndex = lastIndex;
+          }
+          const containerRow = targetRow || rowEl;
+          let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+          if (next && next.classList.contains('detail-column')) {
+            let idx = targetIndex + (forward ? 1 : -1);
+            const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            if (idx < 1 || idx > last2) {
+              const altRow = forward
+                ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+              next = altRow?.querySelector?.(`[data-colindex="${forward ? 1 : last2}"]`) || null;
+            } else {
+              next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+            }
+          }
+          if (next) {
+            next.focus();
+            this.#scrollCellIntoView(next);
+          } else if (containerRow && containerRow !== rowEl) {
+            containerRow.focus?.();
+            this.#scrollRowIntoView(containerRow);
+          }
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          const delta = e.key === 'ArrowLeft' ? -1 : 1;
+          const current = Number(selCell.dataset.colindex || '1');
+          const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
+          const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+          let targetIndex = current + delta;
+          let targetRow = rowEl;
+          if (targetIndex < 1) {
+            targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
+            targetIndex = lastIndex;
+          } else if (targetIndex > lastIndex) {
+            targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
+            targetIndex = 1;
+          }
+          const containerRow = targetRow || rowEl;
+          let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
+          if (next && next.classList.contains('detail-column')) {
+            let idx = targetIndex + delta;
+            const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
+            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+            if (idx < 1 || idx > last2) {
+              const altRow = delta > 0
+                ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
+                : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
+              next = altRow?.querySelector?.(`[data-colindex="${delta > 0 ? 1 : last2}"]`) || null;
+            } else {
+              next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
+            }
+          }
+          if (next) {
+            next.focus();
+            this.#scrollCellIntoView(next);
+          } else if (containerRow && containerRow !== rowEl) {
+            containerRow.focus?.();
+            this.#scrollRowIntoView(containerRow);
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          const current = Number(selCell.dataset.colindex || '1');
+          const sibling = e.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
+          if (sibling && sibling.classList.contains('grid-row')) {
+            let next = sibling.querySelector?.(`[data-colindex="${current}"]`);
+            if (next && next.classList.contains('detail-column')) {
+              const cells2 = Array.from(sibling.querySelectorAll('[data-colindex]'));
+              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
+              next = sibling.querySelector?.('[data-colindex="2"]') || sibling.querySelector?.(`[data-colindex="${Math.min(last2, 2)}"]`);
+            }
+            if (next) {
+              next.focus();
+              this.#scrollCellIntoView(next);
+            }
+          }
+        }
       });
       selCell.appendChild(checkbox);
       const width = this.#getSelectionColumnWidth();
@@ -3807,6 +4245,8 @@ export class CoreGridElement extends HTMLElement {
     cell.className = 'grid-cell selection-cell pinned-left';
     cell.dataset.field = SELECTION_FIELD;
     cell.dataset.pinned = 'left';
+    // Programmatically focusable only (skip tab order to avoid double-Tab: checkbox → cell)
+    cell.tabIndex = -1;
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.className = 'selection-checkbox';
