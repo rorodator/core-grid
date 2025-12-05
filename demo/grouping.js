@@ -366,6 +366,32 @@ const attachAdvancedGroupingControls = () => {
     }
   };
 
+  // A11y: Focus visible ON/OFF
+  const btnFocus = document.createElement('button');
+  btnFocus.id = 'a11y-focus-visible';
+  const STYLE_ID = 'a11y-focus-style';
+  const setFocusLabel = (on) => { btnFocus.textContent = `Focus visible: ${on ? 'ON' : 'OFF'}`; };
+  setFocusLabel(!!grid.shadowRoot?.getElementById?.(STYLE_ID));
+  btnFocus.addEventListener('click', () => {
+    const existing = grid.shadowRoot?.getElementById?.(STYLE_ID);
+    if (existing) {
+      existing.remove();
+      setFocusLabel(false);
+      return;
+    }
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      .grid-row:focus, .grid-cell:focus {
+        outline: 2px solid var(--core-grid-accent) !important;
+        outline-offset: -1px;
+      }
+    `;
+    grid.shadowRoot?.appendChild(style);
+    setFocusLabel(true);
+  });
+  insertBeforeAnchor(btnFocus);
+
   // 1) Toggle animations
   const btnAnim = document.createElement('button');
   btnAnim.id = 'toggle-group-anim';

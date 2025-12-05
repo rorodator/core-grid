@@ -98,6 +98,44 @@ grid.setConfig({
 - Les boutons CSV/XLS proposent automatiquement un menu lorsqu’il existe plusieurs portées possibles : dataset complet, page courante, lignes sélectionnées, sélection sur la page, et (si grouping actif) export groupé.  
   API: `grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped' })`.
 
+### Export personnalisé par colonne
+
+- Nouveau: `column.export` (cohérent avec les autres options)
+  - `export.active: boolean` (défaut: true) — permet d’exclure la colonne de l’export
+  - `export.renderer({ value, row, column })` — génère la valeur exportée
+- Back‑compat:
+  - `exportValue(ctx)` reste supporté (équivalent à `export.renderer`)
+  - `exportable: false` reste supporté (équivalent à `export.active = false`)
+- Exemple:
+```js
+grid.setConfig({
+  columns: [
+    {
+      field: 'price',
+      headerName: 'Prix',
+      formatter: ({ value }) => `€${Number(value).toFixed(2)}`,
+      export: {
+        active: true,
+        renderer: ({ value }) => value == null ? '' : Number(value).toFixed(2)
+      }
+    },
+    {
+      field: 'notes',
+      headerName: 'Notes',
+      export: {
+        active: true,
+        renderer: ({ row }) => row.notes?.replace(/\s+/g, ' ').trim() ?? ''
+      }
+    },
+    {
+      field: 'actions',
+      headerName: 'Actions',
+      export: { active: false } // exclue de l’export
+    }
+  ]
+});
+```
+
 ## Grouping (expérimental)
 
 - Options principales:

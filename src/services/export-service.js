@@ -19,14 +19,51 @@ const triggerDownload = (blob, filename) => {
  * @param {{ visibleColumnsOnly?: boolean }} options
  * @returns {Array<object>}
  */
+const isExportActive = (column) => {
+  // New API: column.export.active (default true)
+  if (column && column.export && typeof column.export.active !== 'undefined') {
+    return column.export.active !== false;
+  }
+  // Back-compat: column.exportable === false disables export
+  if (column && column.exportable === false) return false;
+  return true;
+};
+
 const buildDataset = (rows, columns, { visibleColumnsOnly }) => {
-  const usableColumns = visibleColumnsOnly
+  const usableColumns = (visibleColumnsOnly
     ? columns.filter((col) => col.hidden !== true)
-    : columns;
+    : columns
+  ).filter((col) => isExportActive(col));
   return rows.map((row) => {
     const output = {};
     usableColumns.forEach((column) => {
-      output[column.headerName || column.field] = row[column.field];
+      const header = column.headerName || column.field;
+      let value = row[column.field];
+      // Column-level export override (new API)
+      if (typeof column.export?.renderer === 'function') {
+        try {
+          const out = column.export.renderer({ value, row, column });
+          value = out;
+        } catch {
+          // ignore renderer errors and fallback to previous layers
+        }
+      } else if (typeof column.exportValue === 'function') {
+        // Back-compat: legacy hook
+        try {
+          const out = column.exportValue({ value, row, column });
+          value = out;
+        } catch {
+          // ignore exportValue errors and fallback to raw
+        }
+      }
+      // Normalize to string-friendly (keep numbers/booleans)
+      if (value == null) {
+        output[header] = '';
+      } else if (typeof value === 'object') {
+        output[header] = String(value);
+      } else {
+        output[header] = value;
+      }
     });
     return output;
   });
@@ -45,6 +82,7 @@ export const exportToCSV = ({
   const dataset = buildDataset(rows, columns, { visibleColumnsOnly });
   const headers = columns
     .filter((column) => (visibleColumnsOnly ? column.hidden !== true : true))
+    .filter((column) => isExportActive(column))
     .map((column) => column.headerName || column.field);
   const csvLines = [
     headers.join(';'),

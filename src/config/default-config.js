@@ -159,6 +159,32 @@ const defaultConfig = {
     expandedKeys: [],
     filterText: ''
   },
+  /**
+   * Inline editing defaults.
+   */
+  edit: {
+    enabled: true,
+    mode: 'managed' // 'managed' | 'controlled'
+  },
+  /**
+   * Master/Detail defaults.
+   */
+  detail: {
+    enabled: false,
+    rowHeight: 36,              // number | 'auto'
+    showCaret: false,
+    caretColumn: false,
+    caretAffectsSelection: false,
+    singleOpen: false,
+    persistent: false,
+    openKeys: [],
+    onGroups: 'leaf-only',      // 'none' | 'group-only' | 'leaf-only'
+    maxOpen: null,              // null = unlimited
+    animated: true,
+    density: 'normal',          // 'compact' | 'normal' | 'relaxed'
+    export: 'none',             // 'none' | 'text' | 'html'
+    exportExtractor: null
+  },
   rowHeight: 36,
   bufferSize: 5,
   filterTrigger: 'blur',
