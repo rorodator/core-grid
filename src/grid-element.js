@@ -146,6 +146,20 @@ export class CoreGridElement extends HTMLElement {
     this.#emit('grid-ready', { version: '1.0.0' });
     window.addEventListener('resize', this.handleWindowResize);
     this.#syncVerticalScrollbarGap();
+    // Ensure any focused cell/row is visible (also for programmatic focus from outside)
+    this.shadowRoot.addEventListener('focusin', (event) => {
+      const target = event.target;
+      if (!target) return;
+      const cell = target.closest?.('.grid-cell');
+      if (cell) {
+        this.#scrollCellIntoView(cell);
+        return;
+      }
+      const row = target.closest?.('.grid-row');
+      if (row) {
+        this.#scrollRowIntoView(row);
+      }
+    });
   }
 
   disconnectedCallback() {

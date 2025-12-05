@@ -155,7 +155,12 @@ showAllBtn.addEventListener('click', () => {
     focusBtn.addEventListener('click', () => {
       const firstRow = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row');
       const firstCell = grid.shadowRoot?.querySelector?.('.grid-rows .grid-row [data-colindex="1"]');
-      (firstCell || firstRow)?.focus?.();
+      const target = firstCell || firstRow;
+      if (target) {
+        target.focus();
+        // Fallback scroll for demo (grid also handles focusin)
+        target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
     });
   }
   if (focusVisibleBtn) {
