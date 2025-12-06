@@ -190,6 +190,7 @@ const defaultConfig = {
   filterTrigger: 'blur',
   filterPresets: {},
   theme: {},
+  themePreset: null,
   locale: 'fr',
   labels: defaultLabelsByLocale.fr,
   columnAutoResize: true,

@@ -543,6 +543,18 @@ export class CoreGridElement extends HTMLElement {
     this.#render();
   }
 
+  /**
+   * Applies a built-in theme preset: 'light' | 'dark' | 'condensed'.
+   * This resets custom theme overrides before applying the preset.
+   * @param {'light'|'dark'|'condensed'} preset
+   */
+  setThemePreset(preset) {
+    // Reset existing overrides to avoid mixing tokens across presets
+    this.configManager.update({ theme: {}, themePreset: preset });
+    // Apply resolved theme tokens to DOM
+    this.#applyTheme(this.configManager.get().theme || {});
+    this.#render();
+  }
   /** Registers a custom cell editor. */
   registerEditor(type, renderer) {
     this.editorRegistry.register(type, renderer);
@@ -1607,6 +1619,11 @@ export class CoreGridElement extends HTMLElement {
   }
 
   #applyTheme(theme = {}) {
+    // Clear previous Core Grid CSS variables to avoid stale tokens when switching presets
+    try {
+      const props = Array.from(this.style).filter((name) => name.startsWith('--core-grid-'));
+      props.forEach((name) => this.style.removeProperty(name));
+    } catch {}
     Object.entries(theme || {}).forEach(([token, value]) => {
       this.style.setProperty(token.startsWith('--') ? token : `--${token}`, value);
     });

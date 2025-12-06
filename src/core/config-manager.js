@@ -1,4 +1,5 @@
 import defaultConfig, { defaultLabelsByLocale } from '../config/default-config.js';
+import { themePresets } from '../styles/presets.js';
 import { cloneValue, deepMerge, isPlainObject } from '../utils/object.js';
 
 export class ConfigManager {
@@ -45,6 +46,10 @@ export class ConfigManager {
       return this.config;
     }
     const normalized = this.#normalizeColumnPinningPayload(partial);
+    // If a themePreset is provided, reset theme overrides to ensure a clean switch
+    if (Object.prototype.hasOwnProperty.call(normalized, 'themePreset')) {
+      this.config.theme = {};
+    }
     this.config = deepMerge(this.config, normalized);
     if (normalized.locale && defaultLabelsByLocale[normalized.locale]) {
       this.config.locale = normalized.locale;
@@ -134,6 +139,14 @@ export class ConfigManager {
    */
   #syncDerived() {
     const { data = [], pagination } = this.config;
+    // Apply theme preset tokens first (base), then user theme overrides (keep overrides priority)
+    const preset = this.config.themePreset;
+    const presetTokens = preset && themePresets[preset] ? themePresets[preset] : {};
+    this.config.theme = { ...(presetTokens || {}), ...(this.config.theme || {}) };
+    // Condensed preset may reduce row height if not explicitly customized
+    if (preset === 'condensed' && (typeof this.config.rowHeight !== 'number' || this.config.rowHeight === 36)) {
+      this.config.rowHeight = 28;
+    }
     if (pagination.enabled !== false && (!pagination.totalRows || pagination.totalRows < 0)) {
       this.config.pagination.totalRows = data.length;
     }

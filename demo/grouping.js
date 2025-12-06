@@ -110,30 +110,12 @@ const diagnosticsFormatter = ({ filteredRows, totalRows, filtered, selectedRows 
   return `${filteredRows.toLocaleString('fr-FR')} lignes filtrées / ${totalRows.toLocaleString('fr-FR')} disponibles${selectionInfo}`;
 };
 
-const lightTheme = {
-  '--core-grid-bg': '#fafafa',
-  '--core-grid-header-bg': '#e1e5ec',
-  '--core-grid-header-color': '#0d1117',
-  '--core-grid-row-bg': '#ffffff',
-  '--core-grid-row-alt-bg': '#f3f4f6',
-  '--core-grid-border-color': '#d0d7e3',
-  '--core-grid-accent': '#2563eb',
-  '--core-grid-row-hover-bg': '#e8ecf5',
-  '--core-grid-row-selected-bg': '#dbeafe',
-  '--core-grid-pin-color': '#2563eb',
-  '--core-grid-filter-bg': '#ffffff',
-  '--core-grid-filter-color': '#0d1117',
-  '--core-grid-filter-border': '#cbd5f5',
-  '--core-grid-pin-popover-bg': '#ffffff',
-  '--core-grid-pin-popover-color': '#0d1117',
-  '--core-grid-pin-popover-border': '#d0d7e3'
-};
-
 grid.setConfig({
   columns,
   data: localData,
   columnAutoResize: false,
   pagination: false,
+  themePreset: 'light',
   selection: { mode: 'multi', showCheckboxes: false },
   diagnostics: { visible: true, formatter: diagnosticsFormatter },
   grouping: {
@@ -144,8 +126,7 @@ grid.setConfig({
       price: 'avg'
     },
     collapseDefault: 'expanded'
-  },
-  theme: lightTheme
+  }
 });
 
 const logEvent = (label, detail = {}) => {

@@ -82,36 +82,7 @@ grid.setConfig({
   columns,
   data: mkRows(300),
   pagination: { enabled: false, pageSize: 50 },
-  // Light theme tokens
-  theme: {
-    '--core-grid-bg': '#ffffff',
-    '--core-grid-header-bg': '#f7f8fa',
-    '--core-grid-header-color': '#0e1116',
-    '--core-grid-row-bg': '#ffffff',
-    '--core-grid-row-alt-bg': '#fafbfc',
-    '--core-grid-row-hover-bg': '#f2f4f7',
-    '--core-grid-row-selected-bg': '#e6f7f1',
-    '--core-grid-border-color': '#e5e7eb',
-    '--core-grid-filter-bg': '#ffffff',
-    '--core-grid-filter-color': '#0e1116',
-    '--core-grid-filter-border': '#e5e7eb',
-    '--core-grid-accent': '#0ea5e9',
-    '--core-grid-group-caret-color': '#0e1116',
-    '--core-grid-group-label-color': '#0e1116',
-    '--core-grid-group-panel-bg': '#ffffff',
-    '--core-grid-group-panel-border': '#e5e7eb',
-    '--core-grid-group-dropzone-border': '#e5e7eb',
-    '--core-grid-group-placeholder-color': '#64748b',
-    '--core-grid-group-chip-border': '#e5e7eb',
-    '--core-grid-group-chip-color': '#0e1116',
-    // Detail tokens
-    '--core-grid-detail-bg': '#f8fafc',
-    '--core-grid-detail-border': '#e2e8f0',
-    '--core-grid-detail-radius': '8px',
-    '--core-grid-detail-padding': '12px',
-    '--core-grid-detail-skeleton-color': '#e5e7eb',
-    '--core-grid-detail-skeleton-radius': '6px'
-  },
+  themePreset: 'light',
   detail: {
     enabled: false,
     rowHeight: 'auto',
@@ -121,7 +92,6 @@ grid.setConfig({
     density: 'normal'
   }
 });
-
 // Controls
 const toggleDetailBtn = document.getElementById('toggle-detail');
 const openFirstBtn = document.getElementById('open-first');

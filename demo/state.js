@@ -34,26 +34,6 @@ const generateRows = (size = 2500) => {
 
 const data = generateRows(5000);
 
-// Light theme tokens
-const lightTheme = {
-  '--core-grid-bg': '#fafafa',
-  '--core-grid-header-bg': '#e1e5ec',
-  '--core-grid-header-color': '#0d1117',
-  '--core-grid-row-bg': '#ffffff',
-  '--core-grid-row-alt-bg': '#f3f4f6',
-  '--core-grid-border-color': '#d0d7e3',
-  '--core-grid-accent': '#2563eb',
-  '--core-grid-row-hover-bg': '#e8ecf5',
-  '--core-grid-row-selected-bg': '#dbeafe',
-  '--core-grid-pin-color': '#2563eb',
-  '--core-grid-filter-bg': '#ffffff',
-  '--core-grid-filter-color': '#0d1117',
-  '--core-grid-filter-border': '#cbd5f5',
-  '--core-grid-pin-popover-bg': '#ffffff',
-  '--core-grid-pin-popover-color': '#0d1117',
-  '--core-grid-pin-popover-border': '#d0d7e3'
-};
-
 const columns = [
   { field: 'symbol', headerName: 'Symbole', width: 120, pinned: 'left', filterable: true, enablePinning: false },
   { field: 'name', headerName: 'Nom', width: 220, filterable: true },
@@ -83,6 +63,7 @@ const __applyInitialConfig = () => {
   grid.setConfig({
     columns,
     data,
+    themePreset: 'light',
     selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
     pagination: { page: 1, pageSize: 50, totalRows: data.length },
     locale: 'fr',
@@ -90,8 +71,6 @@ const __applyInitialConfig = () => {
     toolbar: { visible: false },
     diagnostics: { visible: true }
   });
-  // Apply light theme
-  grid.setTheme(lightTheme);
 };
 if (typeof grid.setConfig === 'function') {
   __applyInitialConfig();
