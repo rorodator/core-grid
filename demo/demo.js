@@ -65,6 +65,7 @@ const baseColumns = [
     field: 'price',
     headerName: 'Prix',
     formatter: ({ value }) => `€${Number(value).toFixed(2)}`,
+    export: { type: 'currency', currency: '€', decimals: 2 },
     filterable: true,
     filterType: 'number-range'
   },
@@ -72,6 +73,7 @@ const baseColumns = [
     field: 'change',
     headerName: 'Variation',
     formatter: ({ value }) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`,
+    export: { type: 'percent', scale: 'percent', decimals: 2 },
     filterable: true,
     filterType: 'number-range'
   },
@@ -79,6 +81,7 @@ const baseColumns = [
     field: 'listedAt',
     headerName: 'Introduction',
     width: 140,
+    export: { type: 'date' },
     filterable: true,
     filterType: 'date-range'
   },
@@ -87,22 +90,24 @@ const baseColumns = [
     headerName: 'Volume',
     width: 160,
     formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR'),
+    export: { type: 'integer' },
     filterable: true,
     filterParams: { operator: 'greaterThan', placeholder: '≥ Volume' }
   },
-  { field: 'pe', headerName: 'P/E', width: 120, formatter: ({ value }) => (value || 0).toFixed(2) },
-  { field: 'pb', headerName: 'P/B', width: 120, formatter: ({ value }) => (value || 0).toFixed(2) },
-  { field: 'dividend', headerName: 'Dividende', width: 140, formatter: ({ value }) => `${(value || 0).toFixed(2)}%` },
+  { field: 'pe', headerName: 'P/E', width: 120, formatter: ({ value }) => (value || 0).toFixed(2), export: { type: 'number', decimals: 2 } },
+  { field: 'pb', headerName: 'P/B', width: 120, formatter: ({ value }) => (value || 0).toFixed(2), export: { type: 'number', decimals: 2 } },
+  { field: 'dividend', headerName: 'Dividende', width: 140, formatter: ({ value }) => `${(value || 0).toFixed(2)}%`, export: { type: 'percent', scale: 'percent', decimals: 2 } },
   {
     field: 'marketCap',
     headerName: 'Market Cap',
     width: 180,
-    formatter: ({ value }) => `${((value ?? 0) / 1_000_000_000).toFixed(2)}B`
+    formatter: ({ value }) => `${((value ?? 0) / 1_000_000_000).toFixed(2)}B`,
+    export: { type: 'integer' }
   },
-  { field: 'beta', headerName: 'Bêta', width: 110, formatter: ({ value }) => (value || 0).toFixed(2) },
-  { field: 'avgVolume', headerName: 'Vol. moyen', width: 180, formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR') },
-  { field: 'high52', headerName: 'Plus haut 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}` },
-  { field: 'low52', headerName: 'Plus bas 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}` },
+  { field: 'beta', headerName: 'Bêta', width: 110, formatter: ({ value }) => (value || 0).toFixed(2), export: { type: 'number', decimals: 2 } },
+  { field: 'avgVolume', headerName: 'Vol. moyen', width: 180, formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR'), export: { type: 'integer' } },
+  { field: 'high52', headerName: 'Plus haut 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}`, export: { type: 'currency', currency: '€', decimals: 2 } },
+  { field: 'low52', headerName: 'Plus bas 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}`, export: { type: 'currency', currency: '€', decimals: 2 } },
   {
     field: 'country',
     headerName: 'Pays',
@@ -154,7 +159,7 @@ grid.setConfig({
   columnAutoResize: false,
   filterTrigger: 'blur',
   columnPinning: { enabled: true, allowedPositions: 'both', defaultPosition: 'left' },
-  toolbar: { visible: false },
+  toolbar: { visible: true },
   diagnostics: { visible: false },
   theme: {}
 });

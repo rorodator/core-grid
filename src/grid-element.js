@@ -126,6 +126,7 @@ export class CoreGridElement extends HTMLElement {
     this.#bindScroll();
     this.#bindOutsideClick();
     this.#applyTheme(this.configManager.get().theme);
+    this.#bindStatePersistence();
     this.addEventListener('selection-changed', () => {
       const focusState = this.#rememberFocus();
       // When grouping is enabled, avoid re-rendering the header to prevent micro width shifts.
@@ -231,6 +232,147 @@ export class CoreGridElement extends HTMLElement {
       if (e.key === 'ArrowDown') { handleVertical(true); return; }
     });
     this.shadowRoot.addEventListener('keydown', this.boundGlobalKeydown, true);
+  }
+  /**
+   * State persistence: wire events and timers.
+   * @private
+   */
+  #bindStatePersistence() {
+    this.statePersistTimer = null;
+    const schedule = (changed) => this.#scheduleStateSave(changed);
+    // Columns / structure
+    this.addEventListener('columns-model-change', () => schedule(new Set(['columns'])));
+    this.addEventListener('column-visibility-change', () => schedule(new Set(['columns'])));
+    this.addEventListener('column-order-change', () => schedule(new Set(['columns'])));
+    this.addEventListener('column-pin-change', () => schedule(new Set(['columns'])));
+    // Filters
+    this.addEventListener('filter-apply', () => schedule(new Set(['filters'])));
+    this.addEventListener('filter-clear', () => schedule(new Set(['filters'])));
+    this.addEventListener('filter-preset-loaded', () => schedule(new Set(['filters'])));
+    // Sorting
+    this.addEventListener('sort-change', () => schedule(new Set(['sorting'])));
+    this.addEventListener('sort-request', () => schedule(new Set(['sorting']))); // allow controlled to persist intent if desired
+    // Grouping / Detail
+    this.addEventListener('group-expandedkeys-change', () => schedule(new Set(['grouping'])));
+    this.addEventListener('detail-openkeys-change', () => schedule(new Set(['detail'])));
+    // Selection
+    this.addEventListener('selection-changed', () => schedule(new Set(['selection'])));
+    // Pagination (approximate: listen to repaint from controller toggle)
+    // Consumers may also call saveState() explicitly after pagination changes.
+  }
+
+  /**
+   * Returns a filtered snapshot according to include/exclude in config.state.
+   * @private
+   */
+  #computeSnapshot() {
+    const snapshot = this.getState();
+    const cfg = this.configManager.get().state || {};
+    const include = Array.isArray(cfg.include) ? new Set(cfg.include) : null;
+    const exclude = Array.isArray(cfg.exclude) ? new Set(cfg.exclude) : null;
+    const sections = [
+      'columns',
+      'columnOrder',
+      'sorting',
+      'filters',
+      'grouping',
+      'detail',
+      'pagination',
+      'selection'
+    ];
+    const out = {};
+    sections.forEach((key) => {
+      const sectionName = key === 'columnOrder' ? 'columns' : key;
+      if (exclude && exclude.has(sectionName)) return;
+      if (include && !include.has(sectionName)) return;
+      out[key] = snapshot[key];
+    });
+    return out;
+  }
+
+  /**
+   * Schedules (debounced) a state save if persistence is enabled.
+   * Emits a 'state-change' event immediately with the filtered snapshot.
+   * @param {Set<string>} changed
+   * @private
+   */
+  #scheduleStateSave(changed = new Set()) {
+    const stCfg = this.configManager.get().state || {};
+    const persist = stCfg.persist === true;
+    const debounceMs = typeof stCfg.debounceMs === 'number' ? Math.max(0, stCfg.debounceMs) : 250;
+    const snapshot = this.#computeSnapshot();
+    this.#emit('state-change', { snapshot, changed });
+    if (!persist) return;
+    if (this.statePersistTimer) {
+      clearTimeout(this.statePersistTimer);
+      this.statePersistTimer = null;
+    }
+    this.statePersistTimer = setTimeout(() => {
+      this.statePersistTimer = null;
+      this.saveState().catch?.(() => {});
+    }, debounceMs);
+  }
+
+  /**
+   * Forces a state save according to the configured storage.
+   * Emits 'state-save' before writing.
+   */
+  async saveState({ key } = {}) {
+    const stCfg = this.configManager.get().state || {};
+    const snapshot = this.#computeSnapshot();
+    const storageKey = key || stCfg.key || 'core-grid:state';
+    this.#emit('state-save', { snapshot, key: storageKey });
+    if (stCfg.storage === 'custom' && typeof stCfg.save === 'function') {
+      await Promise.resolve(stCfg.save(snapshot, { key: storageKey }));
+      return;
+    }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(snapshot));
+    } catch {}
+  }
+
+  /**
+   * Loads state from configured storage and applies it.
+   * Emits 'state-load' after applying.
+   */
+  async loadState({ key } = {}) {
+    const stCfg = this.configManager.get().state || {};
+    const storageKey = key || stCfg.key || 'core-grid:state';
+    let snapshot = null;
+    if (stCfg.storage === 'custom' && typeof stCfg.load === 'function') {
+      try {
+        snapshot = await Promise.resolve(stCfg.load({ key: storageKey }));
+      } catch {
+        snapshot = null;
+      }
+    } else {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        snapshot = raw ? JSON.parse(raw) : null;
+      } catch {
+        snapshot = null;
+      }
+    }
+    if (snapshot && typeof snapshot === 'object') {
+      this.setState(snapshot);
+      this.#emit('state-load', { snapshot, key: storageKey });
+    }
+  }
+
+  /**
+   * Updates state policy at runtime.
+   */
+  setStatePolicy({ include, exclude, debounceMs, key, storage, persist, save, load } = {}) {
+    const next = { ...this.configManager.get().state };
+    if (Array.isArray(include)) next.include = include;
+    if (Array.isArray(exclude)) next.exclude = exclude;
+    if (typeof debounceMs === 'number') next.debounceMs = Math.max(0, debounceMs);
+    if (typeof key === 'string') next.key = key;
+    if (storage === 'local' || storage === 'custom') next.storage = storage;
+    if (typeof persist === 'boolean') next.persist = persist;
+    if (typeof save === 'function') next.save = save;
+    if (typeof load === 'function') next.load = load;
+    this.configManager.update({ state: next });
   }
 
   disconnectedCallback() {
@@ -4365,13 +4507,14 @@ export class CoreGridElement extends HTMLElement {
     let nextDirection = 'asc';
     if (current?.direction === 'asc') nextDirection = 'desc';
     else if (current?.direction === 'desc') nextDirection = null;
-    if (this.configManager.get().sortMode === 'controlled') {
-      this.#emit('sort-request', { field: column.field, direction: nextDirection });
-      return;
-    }
-    const nextSortModel = (this.dataController.sortModel || []).filter((item) => item.field !== column.field);
+    const baseModel = (this.dataController.sortModel || []).filter((item) => item.field !== column.field);
+    const nextSortModel = baseModel.slice();
     if (nextDirection) {
       nextSortModel.push({ field: column.field, direction: nextDirection });
+    }
+    if (this.configManager.get().sortMode === 'controlled') {
+      this.#emit('sort-request', { field: column.field, direction: nextDirection, sortModel: nextSortModel });
+      return;
     }
     this.dataController.setSortModel(nextSortModel);
     this.#render();

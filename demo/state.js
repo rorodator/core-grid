@@ -64,6 +64,13 @@ const __applyInitialConfig = () => {
     columns,
     data,
     themePreset: 'light',
+    state: {
+      persist: true,
+      key: 'demo:grid-state',
+      debounceMs: 300,
+      include: ['columns','sorting','filters','grouping','detail','pagination','selection'],
+      storage: 'local'
+    },
     selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
     pagination: { page: 1, pageSize: 50, totalRows: data.length },
     locale: 'fr',
@@ -71,6 +78,8 @@ const __applyInitialConfig = () => {
     toolbar: { visible: false },
     diagnostics: { visible: true }
   });
+  // Charger l'état si disponible
+  grid.loadState?.({ key: 'demo:grid-state' });
 };
 if (typeof grid.setConfig === 'function') {
   __applyInitialConfig();
@@ -94,21 +103,13 @@ grid.addEventListener('group-expandedkeys-change', refreshState);
 grid.addEventListener('detail-openkeys-change', refreshState);
 
 saveBtn.addEventListener('click', () => {
-  try {
-    const s = grid.getState?.();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-    alert('État sauvegardé');
-  } catch {}
+  grid.saveState?.({ key: STORAGE_KEY });
+  alert('État sauvegardé');
 });
 
 loadBtn.addEventListener('click', () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const s = JSON.parse(raw);
-    grid.setState?.(s);
-    refreshState();
-  } catch {}
+  grid.loadState?.({ key: STORAGE_KEY });
+  setTimeout(refreshState, 0);
 });
 
 resetBtn.addEventListener('click', () => {

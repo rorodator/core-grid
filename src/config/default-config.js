@@ -191,6 +191,19 @@ const defaultConfig = {
   filterPresets: {},
   theme: {},
   themePreset: null,
+  /**
+   * UI state persistence configuration.
+   */
+  state: {
+    persist: false,
+    include: null,          // null => all sections
+    exclude: null,          // array of sections to exclude
+    key: 'core-grid:state',
+    debounceMs: 250,
+    storage: 'local',       // 'local' | 'custom'
+    save: null,             // async (snapshot, { key }) => void
+    load: null              // async ({ key }) => snapshot|null
+  },
   locale: 'fr',
   labels: defaultLabelsByLocale.fr,
   columnAutoResize: true,

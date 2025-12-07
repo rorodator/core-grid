@@ -63,6 +63,60 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 - **Server-side (controlled)** : la grille émet des requêtes (`onPageRequest`, `onFilterRequest`, `onSortRequest`) et reçoit les données déjà filtrées.
 - **Configuration dynamique** : `setConfig`, `updateColumns`, `setLabels`, `setLanguage`, `setTheme`, `export({ type: 'csv' | 'xls' })`, etc.
 
+### Tri / Filtre en mode contrôlé
+
+- Tri:
+  - Click sur header appelle `sort-request` au lieu d’appliquer le tri.
+  - Payload: `{ field, direction, sortModel }` (modèle complet proposé après clic).
+  - À l’app: recalculer les données et renvoyer via `setData(rows, { controlled: true })`, puis `grid.updateConfig({ pagination: {...} })` si besoin.
+- Filtres:
+  - Application/clear émet `filter-request` avec `{ field, filter, model }` (modèle complet).
+  - À l’app: effectuer le filtrage et renvoyer les données/pagination.
+
+## State & persistence
+
+- `getState()` / `setState(snapshot)` couvrent:
+  - Colonnes (ordre, widths, hidden, pinned), tri (sortModel), filtres (filterModel)
+  - Grouping (enabled, columns, expandedKeys, filterText, filterBy, filterNormalize)
+  - Master/Detail (enabled, openKeys), Pagination (enabled, page, pageSize), Sélection (keys)
+- Configuration:
+  - `state.persist: boolean` active l’auto‑persistance
+  - `state.include?: string[]` / `state.exclude?: string[]` sous‑ensembles: `['columns','sorting','filters','grouping','detail','pagination','selection']`
+  - `state.key?: string` clé de stockage (ex: par écran/utilisateur)
+  - `state.debounceMs?: number` (250 par défaut) anti‑bruit pour ne sauver qu’après la dernière interaction
+  - `state.storage?: 'local'|'custom'` (défaut 'local')
+  - `state.save?: (snapshot, { key }) => Promise<void>` / `state.load?: ({ key }) => Promise<snapshot|null>` si `storage='custom'`
+- Événements:
+  - `state-change` ({ snapshot, changed }) émis sur mutation d’état (colonnes/tri/filtres/…)
+  - `state-save` ({ snapshot, key }) juste avant écriture
+  - `state-load` ({ snapshot, key }) après restauration
+- APIs:
+  - `saveState({ key? })`, `loadState({ key? })`, `setStatePolicy({ ... })`
+- Exemple (localStorage):
+```js
+grid.setConfig({
+  state: {
+    persist: true,
+    key: 'portfolio:grid',
+    include: ['columns','sorting','filters','grouping','pagination','selection'],
+    debounceMs: 300,
+    storage: 'local'
+  }
+});
+```
+- Exemple (backend custom):
+```js
+grid.setConfig({
+  state: {
+    persist: true,
+    key: `grid:${userId}`,
+    storage: 'custom',
+    async save(snapshot, { key }) { await api.saveUserGridState(key, snapshot); },
+    async load({ key }) { return await api.loadUserGridState(key); }
+  }
+});
+```
+
 ## Internationalisation
 
 - Locales supportées par défaut : `fr`, `en`. La langue se choisit via `locale` (setConfig) ou `grid.setLanguage('en')`.
@@ -102,7 +156,9 @@ grid.setConfig({
 
 - Nouveau: `column.export` (cohérent avec les autres options)
   - `export.active: boolean` (défaut: true) — permet d’exclure la colonne de l’export
-  - `export.renderer({ value, row, column })` — génère la valeur exportée
+  - `export.renderer({ value, row, column })` — génère la valeur exportée (prioritaire)
+  - `export.type: 'text'|'number'|'integer'|'currency'|'percent'|'date'|'datetime'|'boolean'` — active un renderer par défaut de la grille
+  - `export.options` — options du renderer par défaut (ex: `{ decimals: 2 }`, `{ currency: '€' }`, `{ scale: 'fraction' }`, `{ yes:'Oui', no:'Non' }`)
 - Back‑compat:
   - `exportValue(ctx)` reste supporté (équivalent à `export.renderer`)
   - `exportable: false` reste supporté (équivalent à `export.active = false`)
@@ -116,16 +172,15 @@ grid.setConfig({
       formatter: ({ value }) => `€${Number(value).toFixed(2)}`,
       export: {
         active: true,
-        renderer: ({ value }) => value == null ? '' : Number(value).toFixed(2)
+        type: 'currency',
+        currency: '€',
+        decimals: 2
       }
     },
     {
       field: 'notes',
       headerName: 'Notes',
-      export: {
-        active: true,
-        renderer: ({ row }) => row.notes?.replace(/\s+/g, ' ').trim() ?? ''
-      }
+      export: { active: true, renderer: ({ row }) => row.notes?.replace(/\s+/g, ' ').trim() ?? '' }
     },
     {
       field: 'actions',

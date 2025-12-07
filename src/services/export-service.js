@@ -29,6 +29,57 @@ const isExportActive = (column) => {
   return true;
 };
 
+// Built-in default renderers (opt-in per column via column.export.type)
+const defaultExportRenderers = {
+  text: ({ value }) => (value == null ? '' : String(value)),
+  number: ({ value, column }) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    const decimals = column.export?.decimals ?? column.export?.options?.decimals;
+    return typeof decimals === 'number' ? n.toFixed(decimals) : String(n);
+  },
+  integer: ({ value }) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    return String(Math.round(n));
+  },
+  currency: ({ value, column }) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    const symbol = column.export?.currency ?? column.export?.options?.currency ?? '€';
+    const decimals = column.export?.decimals ?? column.export?.options?.decimals ?? 2;
+    return `${symbol}${n.toFixed(decimals)}`;
+  },
+  percent: ({ value, column }) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    const scale = column.export?.scale ?? column.export?.options?.scale; // 'fraction'|'percent'
+    const decimals = column.export?.decimals ?? column.export?.options?.decimals ?? 2;
+    const num = scale === 'fraction' ? n * 100 : n;
+    return `${num.toFixed(decimals)}%`;
+  },
+  boolean: ({ value, column }) => {
+    const yes = column.export?.options?.yes ?? 'true';
+    const no = column.export?.options?.no ?? 'false';
+    return value ? yes : no;
+  },
+  date: ({ value }) => {
+    if (!value) return '';
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    // YYYY-MM-DD
+    const pad = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  },
+  datetime: ({ value }) => {
+    if (!value) return '';
+    const d = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+};
+
 const buildDataset = (rows, columns, { visibleColumnsOnly }) => {
   const usableColumns = (visibleColumnsOnly
     ? columns.filter((col) => col.hidden !== true)
@@ -54,6 +105,13 @@ const buildDataset = (rows, columns, { visibleColumnsOnly }) => {
           value = out;
         } catch {
           // ignore exportValue errors and fallback to raw
+        }
+      } else if (typeof column.export?.type === 'string' && defaultExportRenderers[column.export.type]) {
+        try {
+          const out = defaultExportRenderers[column.export.type]({ value, row, column });
+          value = out;
+        } catch {
+          // ignore default renderer errors and fallback to raw
         }
       }
       // Normalize to string-friendly (keep numbers/booleans)
