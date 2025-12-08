@@ -115,7 +115,6 @@ grid.setConfig({
   data: localData,
   columnAutoResize: false,
   pagination: false,
-  themePreset: 'light',
   selection: { mode: 'multi', showCheckboxes: false },
   diagnostics: { visible: true, formatter: diagnosticsFormatter },
   grouping: {

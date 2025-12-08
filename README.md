@@ -418,6 +418,15 @@ grid.addEventListener('cell-edit-request', async (e) => {
     - Optionnel: `editorParams.inputType` (pour type HTML de l’input)
   - `select` (liste fermée)
     - Options: `editorParams.options = Array<string | { value, label? }>`
+  - `checkbox` (booléen)
+  - `date` / `datetime`
+    - Modes: natif (input `type=date|datetime-local`) ou texte formaté
+    - Texte formaté: `editorParams.format` (ex: 'DD/MM/YYYY', 'DD/MM/YYYY HH:mm'), `editorParams.placeholder` (optionnel)
+    - Min/Max: `editorParams.min` / `editorParams.max` (même format que `format`)
+    - `useNative: false` force le mode texte même sans `format`
+    - `mandatory: boolean` (défaut: false) — si true, la cellule ne peut pas être laissée vide
+  - `textarea` (multi‑ligne)
+    - Options: `editorParams.rows`, `editorParams.resize`
 
 - Exemples:
 ```js

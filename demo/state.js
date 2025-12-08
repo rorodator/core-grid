@@ -63,7 +63,6 @@ const __applyInitialConfig = () => {
   grid.setConfig({
     columns,
     data,
-    themePreset: 'light',
     state: {
       persist: true,
       key: 'demo:grid-state',

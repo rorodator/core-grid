@@ -82,7 +82,6 @@ grid.setConfig({
   columns,
   data: mkRows(300),
   pagination: { enabled: false, pageSize: 50 },
-  themePreset: 'light',
   detail: {
     enabled: false,
     rowHeight: 'auto',

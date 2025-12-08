@@ -213,9 +213,9 @@ export class DataController {
     const aggregations = grouping.aggregations || {};
     let tree = this.#groupByColumn(rows, groupColumns, 0, '', aggregations);
     if (grouping.filterable !== false) {
-      const filterText = (grouping.filterText || '').trim().toLowerCase();
-      if (filterText) {
-        tree = this.#filterGroupNodes(tree, filterText);
+    const filterText = (grouping.filterText || '').trim().toLowerCase();
+    if (filterText) {
+      tree = this.#filterGroupNodes(tree, filterText);
       }
     }
     if (!Array.isArray(tree) || !tree.length) {

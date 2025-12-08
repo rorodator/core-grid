@@ -127,6 +127,8 @@ export class CoreGridElement extends HTMLElement {
     this.#bindOutsideClick();
     this.#applyTheme(this.configManager.get().theme);
     this.#bindStatePersistence();
+    // Focus logical state { rowIndex, field }
+    this.state.focus = null;
     this.addEventListener('selection-changed', () => {
       const focusState = this.#rememberFocus();
       // When grouping is enabled, avoid re-rendering the header to prevent micro width shifts.
@@ -728,6 +730,92 @@ export class CoreGridElement extends HTMLElement {
 /** Returns the currently selected keys. */
   getSelectedKeys() {
     return this.selectionController.getSelectedKeys();
+  }
+
+  /**
+   * Enables inline editing globally.
+   */
+  enableEditing() {
+    const edit = this.configManager.get().edit || {};
+    this.updateConfig({ edit: { ...edit, enabled: true } });
+  }
+
+  /**
+   * Disables inline editing globally.
+   */
+  disableEditing() {
+    const edit = this.configManager.get().edit || {};
+    this.updateConfig({ edit: { ...edit, enabled: false } });
+  }
+
+  /**
+   * Sets whether a specific column is editable.
+   * @param {string} field - Column field
+   * @param {boolean} editable - Editability flag
+   */
+  setColumnEditable(field, editable) {
+    if (!field) return;
+    const cols = (this.configManager.getColumns() || []).map((c) =>
+      c.field === field ? { ...c, editable: !!editable } : c
+    );
+    this.setColumns(cols);
+  }
+
+  /**
+   * Sets the editor type and optional params for a specific column.
+   * @param {string} field - Column field
+   * @param {string} editor - Editor type (e.g., 'text', 'select', 'date', ...)
+   * @param {object} [editorParams] - Editor parameters
+   */
+  setColumnEditor(field, editor, editorParams) {
+    if (!field || !editor) return;
+    const cols = (this.configManager.getColumns() || []).map((c) =>
+      c.field === field ? { ...c, editor, editorParams: editorParams || {} } : c
+    );
+    this.setColumns(cols);
+  }
+
+  /**
+   * Programmatically begins editing a cell if editable.
+   * @param {number} rowIndex - Absolute row index in the current view
+   * @param {string} field - Column field
+   * @returns {boolean} true if editing started
+   */
+  beginEdit(rowIndex, field) {
+    if (typeof rowIndex !== 'number' || rowIndex < 0 || !field) return false;
+    const col = (this.configManager.getColumns() || []).find((c) => c.field === field);
+    if (!col || !this.#isCellEditable(col)) return false;
+    const rows = this.#getDisplayRows();
+    if (!rows[rowIndex]) return false;
+    this.#emit('cell-edit-start', { rowIndex, field, value: rows[rowIndex][field] });
+    this.state.editing = { rowIndex, field };
+    this.#paintRows();
+    return true;
+  }
+
+  /**
+   * Cancels current editing session (if any).
+   * Emits 'cell-edit-cancel'.
+   */
+  cancelEdit() {
+    if (!this.state.editing) return;
+    const { rowIndex, field } = this.state.editing;
+    const rows = this.#getDisplayRows();
+    const value = rows?.[rowIndex]?.[field];
+    this.#emit('cell-edit-cancel', { rowIndex, field, value });
+    this.state.editing = null;
+    this.#paintRows();
+  }
+
+  /**
+   * Commits current editing session programmatically with an optional value.
+   * When value is omitted, the editor's current value is used (if provided by the editor).
+   * @param {any} [value]
+   */
+  commitEdit(value) {
+    if (!this.state.editing) return;
+    const { rowIndex, field } = this.state.editing;
+    this.#commitEdit(rowIndex, field, value);
   }
 
   /**
@@ -3617,6 +3705,11 @@ export class CoreGridElement extends HTMLElement {
     columns.forEach((column) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell';
+      // Column alignment: 'left'|'center'|'right' (default: left)
+      const align = column && typeof column.align === 'string' ? column.align : 'left';
+      if (align === 'center' || align === 'right') {
+        cell.classList.add(`align-${align}`);
+      }
       cell.setAttribute('role', 'gridcell');
       cell.setAttribute('aria-colindex', String(colIndex));
       cell.dataset.colindex = String(colIndex);
@@ -3690,12 +3783,31 @@ export class CoreGridElement extends HTMLElement {
           this.#commitEdit(rowIndex, column.field, nextValue);
           if (navigate) {
             this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
+          } else {
+            // Keep focus on the same cell after commit via Enter
+            requestAnimationFrame(() => {
+              const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+              const target = rowNode?.querySelector?.(`.grid-cell[data-field="${column.field}"]`);
+              if (target) {
+                target.focus();
+                this.#scrollCellIntoView(target);
+              }
+            });
           }
         };
         const cancel = () => {
           this.#emit('cell-edit-cancel', { rowIndex, field: column.field, value });
-            this.state.editing = null;
-            this.#paintRows();
+          this.state.editing = null;
+          this.#paintRows();
+          // Restore focus on the same cell after ESC
+          requestAnimationFrame(() => {
+            const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+            const target = rowNode?.querySelector?.(`.grid-cell[data-field="${column.field}"]`);
+            if (target) {
+              target.focus();
+              this.#scrollCellIntoView(target);
+            }
+          });
         };
         // 1) Column-level editRenderer override
         if (typeof column.editRenderer === 'function') {
@@ -3757,6 +3869,12 @@ export class CoreGridElement extends HTMLElement {
             return;
           }
           startEdit();
+        });
+        // Ensure click also gives focus to the clicked cell for consistent UX
+        cell.addEventListener('click', (ev) => {
+          // Ignore clicks from active editors
+          if (ev.target && ev.target.closest && ev.target.closest('.grid-cell.editing')) return;
+          cell.focus();
         });
         cell.tabIndex = 0;
         cell.addEventListener('keydown', (ev) => {
@@ -4783,6 +4901,14 @@ export class CoreGridElement extends HTMLElement {
       bubbles: false,
       composed: false
     }));
+  }
+
+  #focusCell(rowIndex, field) {
+    return;
+  }
+
+  #inferFocusFromDOM(startEl) {
+    return null;
   }
 }
 

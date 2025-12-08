@@ -19,7 +19,8 @@ const columns = [
     width: 100,
     editable: true,
     editor: 'text',
-    editorParams: { textType: 'integer' }
+    editorParams: { textType: 'integer' },
+    align: 'right'
   },
   {
     field: 'price',
@@ -27,8 +28,13 @@ const columns = [
     width: 120,
     editable: true,
     editor: 'text',
-    editorParams: { textType: 'number' }
+    editorParams: { textType: 'number' },
+    align: 'right'
   },
+  { field: 'active', headerName: 'Active', width: 100, editable: true, editor: 'checkbox' },
+  { field: 'startDate', headerName: 'Start', width: 180, editable: true, editor: 'date', editorParams: { format: 'DD/MM/YYYY', calendar: 'popup' }, filterType: 'date-range', align: 'center' },
+  { field: 'updatedAt', headerName: 'Updated', width: 200, editable: true, editor: 'datetime', editorParams: { format: 'DD/MM/YYYY HH:mm' }, align: 'center' },
+  { field: 'notes', headerName: 'Notes', width: 240, editable: true, editor: 'textarea', editorParams: { rows: 3 } },
   {
     field: 'status',
     headerName: 'Status',
@@ -59,20 +65,7 @@ grid.setConfig({
   columns,
   data: rows,
   selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
-  edit: { enabled: true },
-  theme: {
-    '--core-grid-bg': '#ffffff',
-    '--core-grid-header-bg': '#f7f8fa',
-    '--core-grid-header-color': '#0e1116',
-    '--core-grid-row-bg': '#ffffff',
-    '--core-grid-row-alt-bg': '#fafbfc',
-    '--core-grid-row-hover-bg': '#f2f4f7',
-    '--core-grid-row-selected-bg': '#e6f7f1',
-    '--core-grid-border-color': '#e5e7eb',
-    '--core-grid-filter-bg': '#ffffff',
-    '--core-grid-filter-color': '#0e1116',
-    '--core-grid-filter-border': '#e5e7eb'
-  }
+  edit: { enabled: true }
 });
 
 // Expose for console

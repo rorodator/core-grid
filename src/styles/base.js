@@ -45,6 +45,19 @@ export const baseStyles = `
   --core-grid-detail-padding: 0px;
   --core-grid-detail-skeleton-color: rgba(128,128,128,0.18);
   --core-grid-detail-skeleton-radius: 4px;
+  /* Popup/buttons (calendar/editors) */
+  --core-grid-popup-bg: var(--core-grid-filter-bg);
+  --core-grid-popup-border: var(--core-grid-filter-border);
+  --core-grid-popup-radius: 8px;
+  --core-grid-popup-shadow: 0 8px 24px rgba(16,24,40,0.18);
+  --core-grid-popup-padding: 10px;
+  --core-grid-button-bg: transparent;
+  --core-grid-button-border: var(--core-grid-filter-border);
+  --core-grid-button-radius: 6px;
+  --core-grid-button-color: inherit;
+  --core-grid-button-hover-bg: rgba(16,24,40,0.06);
+  --core-grid-button-active-bg: rgba(16,24,40,0.12);
+  --core-grid-day-hover-bg: rgba(16,24,40,0.06);
   display: block;
   font-family: var(--core-grid-font-family);
   color: var(--core-grid-header-color);
@@ -479,6 +492,29 @@ export const baseStyles = `
   box-sizing: border-box;
 }
 
+/* Date range filter: input with embedded calendar button */
+.filter-popover .filter-input-with-icon {
+  position: relative;
+  display: block;
+}
+.filter-popover .filter-input-with-icon > .filter-input {
+  padding-right: 28px; /* room for icon */
+}
+.filter-popover .filter-input-with-icon > .filter-calendar-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--core-grid-filter-color);
+}
+/* Hide native calendar icon */
+.filter-popover .filter-input-with-icon > .filter-input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; display: none; }
+.filter-popover .filter-input-with-icon > .filter-input[type="date"] { -webkit-appearance: none; appearance: none; background: transparent; }
+
 .filter-actions {
   margin-top: 10px;
   display: flex;
@@ -880,6 +916,11 @@ export const baseStyles = `
   outline-offset: -1px;
 }
 
+.grid-cell:focus {
+  outline: 1px solid var(--core-grid-accent);
+  outline-offset: -1px;
+}
+
 .grid-row:hover {
   background: var(--core-grid-row-hover-bg);
 }
@@ -946,12 +987,30 @@ export const baseStyles = `
   box-sizing: border-box;
 }
 
+/* Column alignment helpers */
+.grid-cell.align-left { text-align: left; }
+.grid-cell.align-center { text-align: center; }
+.grid-cell.align-right { text-align: right; }
+.grid-cell.align-center input,
+.grid-cell.align-center textarea,
+.grid-cell.align-center select { text-align: center; }
+.grid-cell.align-right input,
+.grid-cell.align-right textarea,
+.grid-cell.align-right select { text-align: right; }
+
 .grid-cell:last-child {
   border-right: none;
 }
 
 .grid-cell.editing {
   background: rgba(26, 209, 165, 0.15);
+}
+
+.grid-cell.editing input.invalid,
+.grid-cell.editing textarea.invalid,
+.grid-cell.editing select.invalid {
+  outline: 1px solid var(--core-grid-warning);
+  outline-offset: -1px;
 }
 
 .grid-cell input {
@@ -998,6 +1057,61 @@ export const baseStyles = `
   background: rgba(255, 255, 255, 0.03);
   max-height: 120px;
   overflow: auto;
+}
+
+/* Calendar popup (date/datetime editors) */
+.cg-date-popover {
+  position: absolute;
+  z-index: 1000;
+  background: var(--core-grid-popup-bg, var(--core-grid-filter-bg, #fff));
+  color: inherit;
+  border: 1px solid var(--core-grid-popup-border, var(--core-grid-filter-border, #D0D5DD));
+  border-radius: var(--core-grid-popup-radius, 8px);
+  box-shadow: var(--core-grid-popup-shadow, 0 8px 24px rgba(16,24,40,0.18));
+  padding: var(--core-grid-popup-padding, 10px);
+  min-width: 232px;
+}
+.cg-date-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cg-date-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cg-date-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.cg-date-actions { display: flex; gap: 6px; }
+.cg-time-wrap { display: flex; align-items: center; gap: 6px; }
+.cg-time-label { font-size: 12px; }
+.cg-btn {
+  background: var(--core-grid-button-bg, transparent);
+  border: 1px solid var(--core-grid-button-border, var(--core-grid-filter-border, #D0D5DD));
+  border-radius: var(--core-grid-button-radius, 6px);
+  color: var(--core-grid-button-color, inherit);
+  padding: 4px 8px;
+  cursor: pointer;
+  transition: background .15s ease, box-shadow .15s ease, transform .05s ease;
+}
+.cg-btn:hover { background: var(--core-grid-button-hover-bg, rgba(16,24,40,0.06)); }
+.cg-btn:active { background: var(--core-grid-button-active-bg, rgba(16,24,40,0.12)); transform: translateY(1px); }
+.cg-day {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px;
+  cursor: pointer;
+}
+.cg-day:hover { background: var(--core-grid-day-hover-bg, rgba(16,24,40,0.06)); }
+.cg-day.is-today { border-color: var(--core-grid-accent, #3B82F6); }
+.cg-day.is-selected {
+  background: color-mix(in oklab, var(--core-grid-accent, #3B82F6) 12%, transparent);
+  border-color: var(--core-grid-accent, #3B82F6);
+}
+/* Hide native icons in editing date/datetime inputs */
+.grid-cell.editing input[type="date"],
+.grid-cell.editing input[type="datetime-local"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+.grid-cell.editing input[type="date"]::-webkit-calendar-picker-indicator,
+.grid-cell.editing input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  display: none;
 }
 `;
 

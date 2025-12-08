@@ -190,7 +190,7 @@ const defaultConfig = {
   filterTrigger: 'blur',
   filterPresets: {},
   theme: {},
-  themePreset: null,
+  themePreset: 'light',
   /**
    * UI state persistence configuration.
    */

@@ -1,19 +1,10 @@
-Accessibilité complète
-Navigation clavier sur cellules (flèches) et régions (Ctrl+Home/End).
-ARIA grid (role=grid, aria-colindex/rowindex) et annonce des états (tri, édition).
-Focus management robuste (préserver le focus sur repaint, announce live region sur erreurs d’édition).
 Tri/Filtre/Sort multi-colonnes en mode contrôlé
-Émettre sort-request/filter-request avec modèles complets; doc claire sur la synchro bidirectionnelle.
-Sauvegarde/restauration d’état (tri, filtres, colonnes visibles, ordre) via state exportable.
 Colonnes “features”
 Résize colonne avec double‑clic pour “auto‑fit”.
-Hide/Show colonnes (menu de colonnes).
-Reorder par drag en mode control (événements cohérents).
 Frozen rows/columns supplémentaires si besoin.
 Performance et diagnostics
 Benchmarks avec gros datasets (100k+) et profiling.
 Event “render-stats” (ms pour paintRows, count rows, etc.) pour devtools custom.
-Edition avancée
 Range selection + fill handle (type Excel).
 Copy/paste multi‑cellules (texte/CSV), validation par colonne.
 Undo/Redo basique (pile locale) pour managed.
@@ -24,19 +15,5 @@ Range selection via Shift+click.
 Multi‑selection via drag “rubber band” (optionnelle).
 Ligne de statut/summary
 Footer “sum/avg/min/max” par colonne (client) avec possibilité d’override via summaryRenderer.
-Export
-Export XLSX enrichi (formatage des nombres/dates, styles simples).
-Export PDF (optionnel, plugin externe).
-Theming
-Thèmes prédéfinis (light/dark/compact) livrés.
 Variables pour spacing/typography globales documentées.
 API état persistant
-getState() / setState(state) incluant: colonnes (order, widths, visibles, pinned), tri, filtres, grouping, master/detail openKeys, sélection.
-Exemple intégré avec localStorage.
-Tests/CI
-Snapshot visuels (Chromatic/Playwright) sur cas clefs (grouping, caret column, editors, a11y focus).
-Tests clavier (tab/enter/escape) et async renderer.
-Si tu veux, on peut prioriser:
-1) Menu de colonnes (hide/show + auto‑fit).
-2) getState/setState (persist global UI state).
-3) A11y grid avancée (roles/indices + navigation).
