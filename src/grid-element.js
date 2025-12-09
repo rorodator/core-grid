@@ -234,6 +234,10 @@ export class CoreGridElement extends HTMLElement {
       if (e.key === 'ArrowDown') { handleVertical(true); return; }
     });
     this.shadowRoot.addEventListener('keydown', this.boundGlobalKeydown, true);
+    // Undo/Redo stacks (managed mode)
+    this.state.undoStack = [];
+    this.state.redoStack = [];
+    this.state.historyApplying = false;
   }
   /**
    * State persistence: wire events and timers.
@@ -4636,10 +4640,35 @@ export class CoreGridElement extends HTMLElement {
       this.#emit('cell-edit-request', { rowIndex, field, value, commit, reject, row: this.dataController.getRow?.(rowIndex) });
       return;
     }
-    // managed: apply immediately
+    // managed: capture old value, then apply, then push to undo if changed
+    const beforeRow = this.dataController.getRow(rowIndex);
+    const beforeValue = beforeRow ? beforeRow[field] : undefined;
+    const beforeKey = beforeRow ? this.selectionController.getKey(beforeRow) : undefined;
+    const beforeOriginalIndex = beforeRow?.__originalIndex ?? rowIndex;
+    // no-op if unchanged: close editor UI but do not mutate, do not emit, do not touch stacks
+    if (beforeValue === value) {
+      this.#paintRows();
+      return;
+    }
     this.dataController.updateCell(rowIndex, field, value);
     this.#emit('cell-edited', { rowIndex, field, value });
     this.#paintRows();
+    // Push to undo stack (managed only)
+    try {
+      if (this.state.historyApplying) { return; }
+      const editCfg = this.configManager.get().edit || {};
+      const undoCfg = editCfg.undo || {};
+      if (undoCfg.enabled !== false) {
+        if (beforeKey !== undefined && beforeKey !== null && beforeValue !== value) {
+          this.state.undoStack.push({ key: beforeKey, field, oldValue: beforeValue, newValue: value, originalIndex: beforeOriginalIndex });
+          // cap size
+          const maxDepth = typeof undoCfg.maxDepth === 'number' ? Math.max(1, undoCfg.maxDepth) : 200;
+          if (this.state.undoStack.length > maxDepth) this.state.undoStack.shift();
+          // clear redo on new action
+          this.state.redoStack = [];
+        }
+      }
+    } catch {}
   }
 
   #isCellEditable(column) {
@@ -5013,6 +5042,90 @@ export class CoreGridElement extends HTMLElement {
       ...(typeof behavior.esc === 'string' ? { esc: behavior.esc } : {})
     };
     this.configManager.update({ edit: { ...edit, postEditNavigation: next } });
+  }
+
+  /**
+   * Public API: can undo/redo
+   */
+  canUndo() { return Array.isArray(this.state.undoStack) && this.state.undoStack.length > 0; }
+  canRedo() { return Array.isArray(this.state.redoStack) && this.state.redoStack.length > 0; }
+  clearHistory() { this.state.undoStack = []; this.state.redoStack = []; }
+
+  /**
+   * Public API: undo last managed edit
+   */
+  undo() {
+    const editCfg = this.configManager.get().edit || {};
+    if (editCfg.mode === 'controlled') return; // skip in controlled
+    if (!this.canUndo()) return;
+    const entry = this.state.undoStack.pop();
+    if (!entry) return;
+    const { key, field, oldValue, newValue, originalIndex } = entry;
+    // find row index by key in current view
+    const rows = this.dataController.getRows() || [];
+    let rowIndex = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (this.selectionController.getKey(rows[i]) === key) { rowIndex = i; break; }
+    }
+    if (rowIndex === -1 && Number.isFinite(originalIndex)) {
+      rowIndex = Math.min(rows.length - 1, Math.max(0, originalIndex));
+    }
+    if (rowIndex === -1) return;
+    // push original entry to redo (not inverted)
+    this.state.redoStack.push(entry);
+    // apply old value
+    this.state.historyApplying = true;
+    try {
+      this.dataController.updateCell(rowIndex, field, oldValue);
+      this.#emit('cell-edited', { rowIndex, field, value: oldValue });
+    } finally {
+      this.state.historyApplying = false;
+    }
+    this.repaint();
+    // Refocus la cellule concernée pour clarté
+    requestAnimationFrame(() => {
+      const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+      const cellNode = rowNode?.querySelector?.(`.grid-cell[data-field="${field}"]`);
+      if (cellNode?.focus) cellNode.focus();
+      if (cellNode) this.#scrollCellIntoView(cellNode);
+    });
+  }
+
+  /**
+   * Public API: redo managed edit
+   */
+  redo() {
+    const editCfg = this.configManager.get().edit || {};
+    if (editCfg.mode === 'controlled') return;
+    if (!this.canRedo()) return;
+    const entry = this.state.redoStack.pop();
+    if (!entry) return;
+    const { key, field, oldValue, newValue, originalIndex } = entry;
+    const rows = this.dataController.getRows() || [];
+    let rowIndex = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (this.selectionController.getKey(rows[i]) === key) { rowIndex = i; break; }
+    }
+    if (rowIndex === -1 && Number.isFinite(originalIndex)) {
+      rowIndex = Math.min(rows.length - 1, Math.max(0, originalIndex));
+    }
+    if (rowIndex === -1) return;
+    // push original entry back to undo (not inverted)
+    this.state.undoStack.push(entry);
+    this.state.historyApplying = true;
+    try {
+      this.dataController.updateCell(rowIndex, field, newValue);
+      this.#emit('cell-edited', { rowIndex, field, value: newValue });
+    } finally {
+      this.state.historyApplying = false;
+    }
+    this.repaint();
+    requestAnimationFrame(() => {
+      const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+      const cellNode = rowNode?.querySelector?.(`.grid-cell[data-field="${field}"]`);
+      if (cellNode?.focus) cellNode.focus();
+      if (cellNode) this.#scrollCellIntoView(cellNode);
+    });
   }
 }
 

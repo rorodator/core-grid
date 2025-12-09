@@ -173,6 +173,13 @@ const defaultConfig = {
     postEditNavigation: {
       enter: 'stay',
       esc: 'stay'
+    },
+    /**
+     * Basic undo/redo for managed mode only.
+     */
+    undo: {
+      enabled: true,
+      maxDepth: 200
     }
   },
   /**
