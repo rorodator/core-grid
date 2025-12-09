@@ -76,6 +76,8 @@ const toggleEditBtn = document.getElementById('toggle-edit');
 const registerPriorityBtn = document.getElementById('register-priority');
 const setPriorityColBtn = document.getElementById('set-priority-column');
 const exportCsvBtn = document.getElementById('export-csv');
+const enterBehaviorSel = document.getElementById('enter-behavior');
+const escBehaviorSel = document.getElementById('esc-behavior');
 
 // Controlled mode toggle
 (() => {
@@ -92,6 +94,9 @@ const refreshButtons = () => {
   const edit = grid.configManager.get().edit || {};
   toggleEditBtn.textContent = `Édition: ${edit.enabled !== false ? 'ON' : 'OFF'}`;
   if (toggleControlledBtn) toggleControlledBtn.textContent = `Mode contrôlé: ${edit.mode === 'controlled' ? 'ON' : 'OFF'}`;
+  const post = edit.postEditNavigation || { enter: 'stay', esc: 'stay' };
+  if (enterBehaviorSel) enterBehaviorSel.value = post.enter || 'stay';
+  if (escBehaviorSel) escBehaviorSel.value = post.esc || 'stay';
 };
 
 if (toggleControlledBtn) {
@@ -137,6 +142,22 @@ setPriorityColBtn.addEventListener('click', () => {
 exportCsvBtn.addEventListener('click', () => {
   grid.export({ type: 'csv', scope: 'page' });
 });
+
+// Post-edit navigation selectors
+if (enterBehaviorSel) {
+  enterBehaviorSel.addEventListener('change', () => {
+    const val = enterBehaviorSel.value === 'move' ? 'move' : 'stay';
+    grid.setEditNavigation?.({ enter: val });
+    refreshButtons();
+  });
+}
+if (escBehaviorSel) {
+  escBehaviorSel.addEventListener('change', () => {
+    const val = escBehaviorSel.value === 'move' ? 'move' : 'stay';
+    grid.setEditNavigation?.({ esc: val });
+    refreshButtons();
+  });
+}
 
 // Simulated async validation for controlled mode
 const shouldReject = (field, value) => {

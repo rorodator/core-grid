@@ -164,7 +164,16 @@ const defaultConfig = {
    */
   edit: {
     enabled: true,
-    mode: 'managed' // 'managed' | 'controlled'
+    mode: 'managed', // 'managed' | 'controlled'
+    /**
+     * Post-edit navigation behavior.
+     * - enter: 'stay' | 'move' (default: 'stay')
+     * - esc:   'stay' | 'move' (default: 'stay')
+     */
+    postEditNavigation: {
+      enter: 'stay',
+      esc: 'stay'
+    }
   },
   /**
    * Master/Detail defaults.

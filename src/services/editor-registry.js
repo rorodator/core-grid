@@ -84,7 +84,7 @@ export const registerDefaultEditors = (registry) => {
     input.addEventListener('keydown', (e) => {
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
       e.stopPropagation();
-      if (e.key === 'Enter') tryCommit(undefined);
+      if (e.key === 'Enter') tryCommit({ intent: 'enter' });
       if (e.key === 'Escape') cancel();
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -123,7 +123,7 @@ export const registerDefaultEditors = (registry) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
-        commit({ value: select.value });
+        commit({ value: select.value, navigate: { intent: 'enter' } });
         return;
       }
       if (e.key === 'Escape') {
@@ -196,19 +196,44 @@ export const registerDefaultEditors = (registry) => {
     input.addEventListener('click', (e) => e.stopPropagation());
     let lastKeyTs = 0;
     input.addEventListener('keydown', () => { lastKeyTs = Date.now(); });
+    input.addEventListener('compositionstart', () => { lastKeyTs = Date.now(); });
+    input.addEventListener('compositionend', () => { lastKeyTs = Date.now(); });
+    // Commit on blur (clic à l'extérieur), le calendrier est déjà exclu par les handlers mousedown
+    let navigating = false;
+    input.addEventListener('blur', () => { if (!navigating) tryCommit(undefined); });
     const maskDate = (raw, fmt) => maskByFormat(raw, fmt);
     input.addEventListener('input', (e) => {
       lastKeyTs = Date.now();
       e.stopPropagation();
       if (format) {
-        const posEnd = input.selectionEnd;
-        input.value = maskDate(input.value, format);
-        // Place le curseur en fin (simple et robuste)
-        try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
+        if (input._composing) return;
+        const prev = input._prevMaskedValue ?? '';
+        const prevSel = input._prevSelectionStart ?? input.selectionStart ?? 0;
+        const countDigits = (s) => (s.match(/\d/g) || []).length;
+        const prevDigitsBefore = countDigits(String(prev).slice(0, prevSel));
+        const prevDigitsTotal = countDigits(prev);
+        const masked = maskDate(input.value, format);
+        const newDigitsTotal = countDigits(masked);
+        input.value = masked;
+        // Avance/recul logique du caret en fonction du delta de chiffres saisis
+        const delta = Math.max(0, newDigitsTotal - prevDigitsTotal);
+        const targetDigits = Math.max(0, Math.min(newDigitsTotal, prevDigitsBefore + delta));
+        let caret = 0; let seen = 0;
+        for (let i = 0; i < masked.length; i += 1) {
+          if (/\d/.test(masked[i])) seen += 1;
+          caret = i + 1;
+          if (seen >= targetDigits) break;
+        }
+        try { input.setSelectionRange(caret, caret); } catch {}
       }
     });
-    input.addEventListener('compositionstart', () => { lastKeyTs = Date.now(); });
-    input.addEventListener('compositionend', () => { lastKeyTs = Date.now(); });
+    input.addEventListener('compositionstart', () => { input._composing = true; });
+    input.addEventListener('compositionend', () => { input._composing = false; });
+    input.addEventListener('keydown', () => {
+      // mémorise l'état avant saisie pour un repositionnement précis du caret
+      input._prevMaskedValue = input.value;
+      input._prevSelectionStart = input.selectionStart;
+    });
     const tryCommit = (nav) => {
       const raw = String(input.value ?? '').trim();
       if (raw === '' && !mandatory) {
@@ -239,7 +264,7 @@ export const registerDefaultEditors = (registry) => {
     // Pas de fermeture sur clic extérieur en saisie "date" texte: Enter/Tab ou popup
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') tryCommit({ tab: false, shift: false });
+      if (e.key === 'Enter') tryCommit(undefined);
       if (e.key === 'Escape') cancel();
       if (e.key === 'Tab') { e.preventDefault(); tryCommit({ tab: true, shift: e.shiftKey === true }); }
     });
@@ -337,19 +362,42 @@ export const registerDefaultEditors = (registry) => {
     input.addEventListener('click', (e) => e.stopPropagation());
     let lastKeyTs = 0;
     input.addEventListener('keydown', () => { lastKeyTs = Date.now(); });
+    input.addEventListener('compositionstart', () => { lastKeyTs = Date.now(); });
+    input.addEventListener('compositionend', () => { lastKeyTs = Date.now(); });
+    // Commit on blur pour datetime texte (ignoré pendant navigation Tab)
+    let navigating = false;
+    input.addEventListener('blur', () => { if (!navigating) tryCommit(undefined); });
     const maskDateTime = (raw, fmt) => maskByFormat(raw, fmt);
     input.addEventListener('input', (e) => {
       lastKeyTs = Date.now();
       e.stopPropagation();
       if (format) {
-        const posEnd = input.selectionEnd;
-        input.value = maskDateTime(input.value, format);
-        // Place le curseur en fin (simple et robuste)
-        try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
+        if (input._composing) return;
+        const prev = input._prevMaskedValue ?? '';
+        const prevSel = input._prevSelectionStart ?? input.selectionStart ?? 0;
+        const countDigits = (s) => (s.match(/\d/g) || []).length;
+        const prevDigitsBefore = countDigits(String(prev).slice(0, prevSel));
+        const prevDigitsTotal = countDigits(prev);
+        const masked = maskDateTime(input.value, format);
+        const newDigitsTotal = countDigits(masked);
+        input.value = masked;
+        const delta = Math.max(0, newDigitsTotal - prevDigitsTotal);
+        const targetDigits = Math.max(0, Math.min(newDigitsTotal, prevDigitsBefore + delta));
+        let caret = 0; let seen = 0;
+        for (let i = 0; i < masked.length; i += 1) {
+          if (/\d/.test(masked[i])) seen += 1;
+          caret = i + 1;
+          if (seen >= targetDigits) break;
+        }
+        try { input.setSelectionRange(caret, caret); } catch {}
       }
     });
-    input.addEventListener('compositionstart', () => { lastKeyTs = Date.now(); });
-    input.addEventListener('compositionend', () => { lastKeyTs = Date.now(); });
+    input.addEventListener('compositionstart', () => { input._composing = true; });
+    input.addEventListener('compositionend', () => { input._composing = false; });
+    input.addEventListener('keydown', () => {
+      input._prevMaskedValue = input.value;
+      input._prevSelectionStart = input.selectionStart;
+    });
     const tryCommit = (nav) => {
       const raw = String(input.value ?? '').trim();
       if (raw === '' && !mandatory) {
@@ -376,26 +424,16 @@ export const registerDefaultEditors = (registry) => {
       commit({ value: input.value, navigate: nav });
     };
     
-    const startTsDocDownDateText = Date.now();
-    const onDocDownDateText = (ev) => {
-      if (Date.now() - startTsDocDownDateText < 200) return;
-      if (Date.now() - lastKeyTs < 800) return;
-      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
-      const pop = document.querySelector('.cg-date-popover');
-      const cellEl = input.closest && input.closest('.grid-cell');
-      const withinInput = path.includes(input);
-      const withinCell = cellEl ? path.includes(cellEl) : false;
-      const withinPopup = path.some((el) => el && el.classList && el.classList.contains('cg-date-popover')) || (pop && path.includes(pop));
-      if (withinInput || withinCell || withinPopup) return;
-      tryCommit(undefined);
-      document.removeEventListener('mousedown', onDocDownDateText, true);
-    };
-    setTimeout(() => document.addEventListener('mousedown', onDocDownDateText, true), 0);
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') tryCommit(undefined);
+      if (e.key === 'Enter') tryCommit({ intent: 'enter' });
       if (e.key === 'Escape') cancel();
-      if (e.key === 'Tab') { e.preventDefault(); tryCommit({ tab: true, shift: e.shiftKey === true }); }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        navigating = true;
+        tryCommit({ tab: true, shift: e.shiftKey === true });
+        setTimeout(() => { navigating = false; }, 0);
+      }
     });
     if (params.calendar !== false) {
       const btn = document.createElement('button');
@@ -462,10 +500,10 @@ export const registerDefaultEditors = (registry) => {
       wrapper.style.gap = '4px';
       wrapper.appendChild(input);
       wrapper.appendChild(btn);
-      setTimeout(() => input.focus(), 0);
+      try { input.focus(); } catch {}
       return wrapper;
     }
-    setTimeout(() => input.focus(), 0);
+    try { input.focus(); } catch {}
     return input;
   });
 
@@ -487,7 +525,7 @@ export const registerDefaultEditors = (registry) => {
       }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        tryCommit(undefined);
+        tryCommit({ intent: 'enter' });
       }
     });
     setTimeout(() => ta.focus(), 0);

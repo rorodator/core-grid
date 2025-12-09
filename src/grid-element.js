@@ -1827,17 +1827,64 @@ export class CoreGridElement extends HTMLElement {
         this.#closePinPopover();
       }
       if (this.state.activeExportMenu?.element) {
-        if (
-          path.includes(this.state.activeExportMenu.element) ||
-          path.some((node) => node instanceof HTMLElement && node.dataset?.action?.startsWith('export-'))
-        ) {
-          return;
-        }
+        if (path.includes(this.state.activeExportMenu.element)) return;
+        if (path.includes(this.state.activeExportMenu.anchor)) return;
         this.#closeExportMenu();
       }
       if (this.state.activeSelectionMenu?.element) {
         if (path.includes(this.state.activeSelectionMenu.element)) return;
         this.#closeSelectionMenu();
+      }
+      // Memorize clicked cell indices (for reliable refocus after repaint)
+      let clickedCellRowIndex = null;
+      let clickedCellColIndex = null;
+      const clickedCell = (event.target && event.target.closest) ? event.target.closest('.grid-cell') : null;
+      if (clickedCell && this.$?.virtual?.contains?.(clickedCell)) {
+        const rowEl = clickedCell.closest?.('.grid-row');
+        const rowAttr = rowEl?.getAttribute('aria-rowindex');
+        const colAttr = clickedCell.getAttribute('data-colindex');
+        const r = rowAttr ? Number(rowAttr) - 1 : NaN;
+        const c = colAttr ? Number(colAttr) : NaN;
+        if (Number.isFinite(r) && Number.isFinite(c)) {
+          clickedCellRowIndex = r;
+          clickedCellColIndex = c;
+        }
+      }
+      // Outside click while editing: commit via blur and let focus move to clicked target
+      if (this.state.editing) {
+        const editCell = this.shadowRoot?.querySelector?.('.grid-cell.editing');
+        const withinEdit = editCell ? path.includes(editCell) : false;
+        const withinCalendar = path.some((node) => node instanceof HTMLElement && node.classList?.contains('cg-date-popover'));
+        if (!withinEdit && !withinCalendar) {
+          const editorEl = editCell?.querySelector?.('input,select,textarea');
+          // Détermine la cellule cliquée dans la grille (si applicable)
+          const targetEl = event.target;
+          const targetCell = targetEl && targetEl.closest ? targetEl.closest('.grid-cell') : null;
+          // Armer le flag pour inhiber tout refocus interne, puis blur immédiat
+          this.state.suppressPostEditFocus = true;
+          try { editorEl?.blur(); } catch {}
+          if (this.state.editing) {
+            // Fermer l'édition sans navigation implicite si le blur n'a pas suffi
+            this.state.editing = null;
+            this.#paintRows();
+          }
+          // Refocus explicite de la cellule cliquée (après repaint)
+          requestAnimationFrame(() => {
+            if (Number.isFinite(clickedCellRowIndex) && Number.isFinite(clickedCellColIndex)) {
+              const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${clickedCellRowIndex + 1}"]`);
+              const cellNode = rowNode?.querySelector?.(`[data-colindex="${clickedCellColIndex}"]`);
+              if (cellNode) {
+                try { cellNode.tabIndex = 0; cellNode.focus(); } catch {}
+                this.#scrollCellIntoView(cellNode);
+                return;
+              }
+            }
+            if (targetCell && this.$?.virtual?.contains?.(targetCell)) {
+              try { targetCell.tabIndex = 0; targetCell.focus(); } catch {}
+              this.#scrollCellIntoView(targetCell);
+            }
+          });
+        }
       }
     };
     this.shadowRoot.addEventListener('mousedown', this.outsideClickHandler);
@@ -3781,33 +3828,50 @@ export class CoreGridElement extends HTMLElement {
         cell.classList.add('editing');
         const commit = ({ value: nextValue, navigate } = {}) => {
           this.#commitEdit(rowIndex, column.field, nextValue);
+          const suppress = this.state.suppressPostEditFocus === true;
+          this.state.suppressPostEditFocus = false;
+          if (suppress) {
+            // Repaint only, laisser le focus au clic extérieur
+            this.#paintRows();
+            return;
+          }
           if (navigate) {
-            this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
-          } else {
-            // Keep focus on the same cell after commit via Enter
-            requestAnimationFrame(() => {
-              const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-              const target = rowNode?.querySelector?.(`.grid-cell[data-field="${column.field}"]`);
-              if (target) {
-                target.focus();
-                this.#scrollCellIntoView(target);
+            // If editor provided an intent but not a directive, consult config
+            if (navigate.intent === 'enter' && typeof this.configManager.get().edit?.postEditNavigation?.enter === 'string') {
+              const pref = this.configManager.get().edit.postEditNavigation.enter;
+              if (pref === 'stay') {
+                this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { stay: true });
+              } else {
+                this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { tab: false, shift: false });
               }
-            });
+            } else {
+              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
+            }
+          } else {
+            // No explicit directive: apply config preference for Enter
+            const pref = this.configManager.get().edit?.postEditNavigation?.enter || 'stay';
+            if (pref === 'move') {
+              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { tab: false, shift: false });
+            } else {
+              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { stay: true });
+            }
           }
         };
         const cancel = () => {
           this.#emit('cell-edit-cancel', { rowIndex, field: column.field, value });
           this.state.editing = null;
-          this.#paintRows();
-          // Restore focus on the same cell after ESC
-          requestAnimationFrame(() => {
-            const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-            const target = rowNode?.querySelector?.(`.grid-cell[data-field="${column.field}"]`);
-            if (target) {
-              target.focus();
-              this.#scrollCellIntoView(target);
+          const suppress = this.state.suppressPostEditFocus === true;
+          this.state.suppressPostEditFocus = false;
+          if (suppress) {
+            this.#paintRows();
+          } else {
+            const pref = this.configManager.get().edit?.postEditNavigation?.esc || 'stay';
+            if (pref === 'move') {
+              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { tab: false, shift: false });
+            } else {
+              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { stay: true });
             }
-          });
+          }
         };
         // 1) Column-level editRenderer override
         if (typeof column.editRenderer === 'function') {
@@ -4592,9 +4656,23 @@ export class CoreGridElement extends HTMLElement {
     return mode === 'controlled';
   }
 
-  #navigateAfterCommit(rowIndex, colIndex, { tab, shift }) {
+  #navigateAfterCommit(rowIndex, colIndex, nav) {
+    const { tab = false, shift = false, stay = false } = nav || {};
     const columns = this.#getOrderedColumns();
     const isEditable = (col) => this.#isCellEditable(col);
+    if (stay) {
+      // Sortir l'éditeur, repeindre et refocus la même cellule
+      this.#paintRows();
+      requestAnimationFrame(() => {
+        const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+        const target = rowNode?.querySelector?.(`[data-colindex="${colIndex + 1}"]`);
+        if (target) {
+          target.focus();
+          this.#scrollCellIntoView(target);
+        }
+      });
+      return;
+    }
     let nextRow = rowIndex;
     let nextCol = colIndex;
     const delta = tab ? (shift ? -1 : 1) : 1;
@@ -4613,6 +4691,17 @@ export class CoreGridElement extends HTMLElement {
       if (col && isEditable(col)) {
         this.state.editing = { rowIndex: nextRow, field: col.field };
         this.#paintRows();
+        // Focus explicite de l'éditeur (ou de la cellule) de destination
+        requestAnimationFrame(() => {
+          const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${nextRow + 1}"]`);
+          const cellNode = rowNode?.querySelector?.(`[data-colindex="${nextCol + 1}"]`);
+          const editorEl = cellNode?.querySelector?.('input,select,textarea,button');
+          if (editorEl) {
+            try { editorEl.focus(); } catch {}
+          } else if (cellNode) {
+            try { cellNode.focus(); } catch {}
+          }
+        });
         return;
       }
     }
@@ -4909,6 +4998,21 @@ export class CoreGridElement extends HTMLElement {
 
   #inferFocusFromDOM(startEl) {
     return null;
+  }
+
+  /**
+   * Public API: set post-edit navigation behavior.
+   * @param {{ enter?: 'stay'|'move', esc?: 'stay'|'move' }} behavior
+   */
+  setEditNavigation(behavior = {}) {
+    const edit = this.configManager.get().edit || {};
+    const current = edit.postEditNavigation || {};
+    const next = {
+      ...current,
+      ...(typeof behavior.enter === 'string' ? { enter: behavior.enter } : {}),
+      ...(typeof behavior.esc === 'string' ? { esc: behavior.esc } : {})
+    };
+    this.configManager.update({ edit: { ...edit, postEditNavigation: next } });
   }
 }
 

@@ -387,7 +387,12 @@ grid.addEventListener('cell-edit-request', async (e) => {
 - Repaint:
   - `grid.repaint()` force un repaint des lignes visibles (utile si vous contrôlez la mutation en externe).
 - Navigation:
-  - Enter/Tab déplacent à la prochaine cellule éditable (bouclage sur ligne/ligne suivante). La logique saute les colonnes `editable: false`.
+  - Enter/Tab peuvent déplacer à la prochaine cellule éditable (bouclage sur ligne/ligne suivante) ou rester sur place selon la préférence.
+  - Préférence configurable: `edit.postEditNavigation` (défaut: `{ enter: 'stay', esc: 'stay' }`).
+    - `enter: 'stay'|'move'`: comportement après validation par Enter
+    - `esc: 'stay'|'move'`:   comportement après annulation par Escape
+  - API à chaud: `grid.setEditNavigation({ enter?: 'stay'|'move', esc?: 'stay'|'move' })`
+  - Les éditeurs signalent Enter par `navigate: { intent: 'enter' }`; la grille applique la préférence.
 
 ### Éditeurs de cellule (extensible)
 
@@ -404,7 +409,7 @@ grid.addEventListener('cell-edit-request', async (e) => {
 {
   row, column, value, rowIndex,
   params,          // column.editorParams (ex: options pour select, textType pour text…)
-  commit({ value, navigate? }),  // commit la valeur ; navigate = { tab: boolean, shift: boolean } optionnel
+  commit({ value, navigate? }),  // commit la valeur ; navigate = { tab?: boolean, shift?: boolean, intent?: 'enter' } | { stay?: boolean }
   cancel(),        // annule l’édition (Escape)
   grid             // référence de la grille
 }
