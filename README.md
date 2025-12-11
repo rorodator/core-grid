@@ -41,6 +41,7 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 - `demo/grouping.html` : démo dédiée au regroupement multi-niveaux et aux agrégations.
 - `demo/master-detail.html` : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).
 - `demo/editing.html` : démo dédiée à l’édition inline et aux éditeurs extensibles.
+- `demo/clipboard.html` : démo du collage multi‑cellules (TSV/CSV) et Undo/Redo.
 
 ## Accessibilité (A11y)
 
@@ -395,6 +396,22 @@ grid.addEventListener('cell-edit-request', async (e) => {
   - Les éditeurs signalent Enter par `navigate: { intent: 'enter' }`; la grille applique la préférence.
 
 ### Éditeurs de cellule (extensible)
+### Presse‑papiers (collage multi‑cellules)
+
+- Activation:
+  - `clipboard.enabled: true` (défaut)
+- Usage:
+  - Cliquez une cellule pour lui donner le focus, puis collez (Cmd/Ctrl+V) un bloc depuis Excel/Sheets/texte.
+  - La grille parse le texte (TSV par défaut, CSV supporté: `,` ou `;`) et projette les valeurs à partir de la cellule ancre vers un rectangle.
+- Règles:
+  - Respect de l’éditabilité (`column.editable === true`), colonnes dédiées (sélection/caret) ignorées.
+  - Les valeurs sont appliquées cellule par cellule (mode géré) et peuvent être annulées via `grid.undo()` (pile locale).
+  - Le parsing est volontairement simple (TSV prioritaire). Pour des conversions avancées, exposez des éditeurs/formatters cohérents ou implémentez en contrôlé.
+- Limites (v1):
+  - Pas encore de sélection rectangulaire souris (copie multi‑cell par drag). Le collage multi‑cell est prioritaire; la copie renvoie la valeur de la cellule.
+  - Les validations avancées doivent être faites côté éditeur (ex. `text` avec `textType`, `validate`, `parse`) ou via un flux contrôlé.
+- Démo: `demo/clipboard.html`
+
 
 - Deux chemins possibles pour définir l’éditeur d’une colonne:
   1) `column.editRenderer(ctx)` (override local) retourne un HTMLElement à insérer pour l’édition

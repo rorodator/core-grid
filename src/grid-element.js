@@ -244,6 +244,55 @@ export class CoreGridElement extends HTMLElement {
       if (e.key === 'ArrowDown') { handleVertical(true); return; }
     });
     this.shadowRoot.addEventListener('keydown', this.boundGlobalKeydown, true);
+  // Clipboard: basic multi-cell paste (TSV/CSV) starting at focused cell
+  this.shadowRoot.addEventListener('paste', (event) => {
+    const cfg = this.configManager.get();
+    if (cfg.clipboard?.enabled === false) return;
+    // Let active editors handle their own paste
+    const active = this.shadowRoot.activeElement;
+    if (active && active.closest?.('.grid-cell.editing')) return;
+    // Require a focused cell to anchor paste
+    const cell = active?.closest?.('.grid-cell');
+    if (!cell) return;
+    const rowEl = cell.closest?.('.grid-row');
+    if (!rowEl) return;
+    const rowIndexAttr = rowEl.getAttribute('aria-rowindex');
+    const colIndexAttr = cell.getAttribute('data-colindex');
+    const anchorRow = rowIndexAttr ? Number(rowIndexAttr) - 1 : NaN;
+    const anchorCol = colIndexAttr ? Number(colIndexAttr) : NaN;
+    if (!Number.isFinite(anchorRow) || !Number.isFinite(anchorCol)) return;
+    const text = event.clipboardData?.getData?.('text/plain');
+    if (!text) return;
+    event.preventDefault();
+    // Parse into matrix (prefer TSV)
+    const lines = text.replace(/\r/g, '\n').split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    const detectDelim = (s) => (s.includes('\t') ? '\t' : (s.includes(';') ? ';' : (s.includes(',') ? ',' : '\t')));
+    const delim = lines.length ? detectDelim(lines[0]) : '\t';
+    const matrix = lines.map((l) => l.split(delim));
+    const rows = this.dataController.getRows?.() || [];
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const caretCol = this.#shouldRenderDetailCaretColumn();
+    const dataCols = this.#getOrderedColumns() || [];
+    const baseIndex = 1 + (selectionEnabled ? 1 : 0) + (caretCol ? 1 : 0);
+    // Apply values cell-by-cell via managed commit
+    for (let i = 0; i < matrix.length; i += 1) {
+      const r = anchorRow + i;
+      if (r < 0 || r >= rows.length) break;
+      const values = matrix[i];
+      for (let j = 0; j < values.length; j += 1) {
+        const colIndex = anchorCol + j;
+        if (colIndex < baseIndex) continue; // skip into selection/caret columns
+        const dataColPos = colIndex - baseIndex;
+        if (dataColPos < 0 || dataColPos >= dataCols.length) break;
+        const column = dataCols[dataColPos];
+        if (!this.#isCellEditable(column)) continue;
+        const field = column.field;
+        const newValue = values[j];
+        this.#commitEdit(r, field, newValue);
+      }
+    }
+  }, true);
     // Undo/Redo stacks (managed mode)
     this.state.undoStack = [];
     this.state.redoStack = [];

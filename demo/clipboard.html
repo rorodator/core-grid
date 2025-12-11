@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyGRID - Demo Clipboard (Paste multi-cell + Undo)</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    .page { display: flex; flex-direction: column; height: 100%; }
+    .toolbar { padding: 8px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ddd; }
+    .content { flex: 1 1 auto; display: flex; min-height: 0; }
+    .left { flex: 1 1 60%; display: flex; padding: 8px; }
+    .right { width: 40%; border-left: 1px solid #ddd; padding: 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+    core-grid { flex: 1 1 auto; min-height: 0; }
+    textarea { width: 100%; height: 160px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .hint { color: #555; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="toolbar">
+      <button id="btn-undo">Undo</button>
+      <button id="btn-redo">Redo</button>
+      <span id="status" class="hint">Paste activé (TSV/CSV). Sélectionne une cellule, puis colle.</span>
+    </div>
+    <div class="content">
+      <div class="left">
+        <core-grid id="grid"></core-grid>
+      </div>
+      <div class="right">
+        <div class="hint"><strong>Exemple à coller</strong> (Tab/CSV depuis Excel/Sheets fonctionne aussi) :</div>
+        <textarea id="sample">Widget A\t10\t12.50\t21/12/2025
+Widget B\t25\t5.00\t01/01/2026
+Widget C\t3\t9.99\t15/03/2026</textarea>
+        <div class="hint">Copie le contenu ci‑dessus, clique une cellule dans la grille, puis colle (Cmd/Ctrl+V). Utilise Undo/Redo pour vérifier l’historique.</div>
+      </div>
+    </div>
+  </div>
+  <script src="../dist/core-grid.js"></script>
+  <script type="module" src="./clipboard.js"></script>
+</body>
+</html>
+
+

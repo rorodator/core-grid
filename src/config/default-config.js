@@ -115,6 +115,9 @@ const defaultConfig = {
   filterMode: 'managed',
   sortMode: 'managed',
   paginationMode: 'managed',
+  clipboard: {
+    enabled: true
+  },
   selection: {
     mode: 'single', // single | multi
     showCheckboxes: false,
