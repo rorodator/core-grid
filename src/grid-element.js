@@ -264,8 +264,15 @@ export class CoreGridElement extends HTMLElement {
     const text = event.clipboardData?.getData?.('text/plain');
     if (!text) return;
     event.preventDefault();
+    // Normalize content:
+    // - unify line breaks
+    // - accept escaped \t (from samples) by converting to real tabs if no actual tabs present
+    let normalized = text.replace(/\r/g, '\n');
+    if (!normalized.includes('\t') && /\\t/.test(normalized)) {
+      normalized = normalized.replace(/\\t/g, '\t');
+    }
     // Parse into matrix (prefer TSV)
-    const lines = text.replace(/\r/g, '\n').split('\n');
+    const lines = normalized.split('\n');
     if (lines.length && lines[lines.length - 1] === '') lines.pop();
     const detectDelim = (s) => (s.includes('\t') ? '\t' : (s.includes(';') ? ';' : (s.includes(',') ? ',' : '\t')));
     const delim = lines.length ? detectDelim(lines[0]) : '\t';

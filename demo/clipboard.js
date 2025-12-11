@@ -15,15 +15,17 @@ const columns = [
   { field: 'startDate', headerName: 'Start', width: 160, align: 'center', editable: true, editor: 'date', editorParams: { format: 'DD/MM/YYYY' } }
 ];
 
-grid.setConfig({
-  themePreset: 'light',
-  data: rows,
-  columns,
-  selection: { mode: 'single', showCheckboxes: false, primaryKey: 'id' },
-  edit: { enabled: true, mode: 'managed', postEditNavigation: { enter: 'stay', esc: 'stay' }, undo: { enabled: true, maxDepth: 200 } },
-  clipboard: { enabled: true },
-  pagination: { enabled: false },
-  toolbar: { visible: false }
+customElements.whenDefined('core-grid').then(() => {
+  grid.setConfig({
+    themePreset: 'light',
+    data: rows,
+    columns,
+    selection: { mode: 'single', showCheckboxes: false, primaryKey: 'id' },
+    edit: { enabled: true, mode: 'managed', postEditNavigation: { enter: 'stay', esc: 'stay' }, undo: { enabled: true, maxDepth: 200 } },
+    clipboard: { enabled: true },
+    pagination: { enabled: false },
+    toolbar: { visible: false }
+  });
 });
 
 // Expose for console
