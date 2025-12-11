@@ -92,6 +92,9 @@ export class CoreGridElement extends HTMLElement {
     this.state = {
       virtualRange: { startIndex: 0, endIndex: 0 },
       editing: null,
+      selectionRange: null,
+      rangeSelecting: false,
+      rangeAnchor: null,
       columnOrder: [],
       activeFilterField: null,
       activeFilterElement: null,
@@ -299,6 +302,38 @@ export class CoreGridElement extends HTMLElement {
         this.#commitEdit(r, field, newValue);
       }
     }
+  }, true);
+  // Clipboard: copy selection range (TSV)
+  this.shadowRoot.addEventListener('copy', (event) => {
+    const cfg = this.configManager.get();
+    if (cfg.clipboard?.enabled === false) return;
+    const range = this.state.selectionRange;
+    if (!range) return;
+    const rows = this.dataController.getRows?.() || [];
+    const rmin = Math.max(0, Math.min(range.start.row, range.end.row));
+    const rmax = Math.min(rows.length - 1, Math.max(range.start.row, range.end.row));
+    const dataCols = this.#getOrderedColumns() || [];
+    const cmin = Math.max(0, Math.min(range.start.col, range.end.col));
+    const cmax = Math.min(dataCols.length - 1, Math.max(range.start.col, range.end.col));
+    if (rmin > rmax || cmin > cmax) return;
+    const lines = [];
+    for (let r = rmin; r <= rmax; r += 1) {
+      const row = rows[r];
+      const line = [];
+      for (let c = cmin; c <= cmax; c += 1) {
+        const col = dataCols[c];
+        const v = row[col.field];
+        // stringify minimal (escape tabs/newlines)
+        const s = v == null ? '' : String(v).replace(/\t/g, ' ').replace(/\r?\n/g, ' ');
+        line.push(s);
+      }
+      lines.push(line.join('\t'));
+    }
+    const text = lines.join('\n');
+    try {
+      event.clipboardData?.setData('text/plain', text);
+      event.preventDefault();
+    } catch {}
   }, true);
     // Undo/Redo stacks (managed mode)
     this.state.undoStack = [];
@@ -3927,6 +3962,66 @@ export class CoreGridElement extends HTMLElement {
       }
       const value = row[column.field];
       const editing = this.state.editing && this.state.editing.rowIndex === rowIndex && this.state.editing.field === column.field;
+      // Range selection: mark cells inside current range (data columns only)
+      const selectionRangeEnabled = this.configManager.get().selectionRange?.enabled !== false;
+      if (selectionRangeEnabled) {
+        const selectionEnabled = this.#shouldRenderSelectionColumn();
+        const caretCol = this.#shouldRenderDetailCaretColumn();
+        const dataCols = columns;
+        const baseIndex = 1 + (selectionEnabled ? 1 : 0) + (caretCol ? 1 : 0);
+        const dataColPos = Number(cell.dataset.colindex) - baseIndex;
+        const r = rowIndex;
+        const range = this.state.selectionRange;
+        if (range && dataColPos >= 0 && dataColPos < dataCols.length) {
+          const rmin = Math.min(range.start.row, range.end.row);
+          const rmax = Math.max(range.start.row, range.end.row);
+          const cmin = Math.min(range.start.col, range.end.col);
+          const cmax = Math.max(range.start.col, range.end.col);
+          const inRange = r >= rmin && r <= rmax && dataColPos >= cmin && dataColPos <= cmax;
+          if (inRange) {
+            cell.classList.add('range-selected');
+            cell.setAttribute('aria-selected', 'true');
+          }
+          // Fill handle on bottom-right visible cell
+          const isCorner = r === rmax && dataColPos === cmax;
+          if (inRange && isCorner) {
+            const handle = document.createElement('div');
+            handle.className = 'range-handle';
+            handle.title = 'Fill';
+            handle.addEventListener('mousedown', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              // TODO: implement fill operation (next step)
+            });
+            cell.appendChild(handle);
+          }
+        }
+        // Mouse range selection
+        cell.addEventListener('mousedown', (ev) => {
+          if (ev.button !== 0) return;
+          if (editing) return;
+          // Only data cells
+          if (dataColPos < 0 || dataColPos >= dataCols.length) return;
+          this.state.rangeSelecting = true;
+          this.state.rangeAnchor = { row: rowIndex, col: dataColPos };
+          this.state.selectionRange = { start: { row: rowIndex, col: dataColPos }, end: { row: rowIndex, col: dataColPos } };
+          this.#paintRows();
+        });
+        cell.addEventListener('mouseenter', () => {
+          if (!this.state.rangeSelecting) return;
+          if (!this.state.rangeAnchor) return;
+          if (dataColPos < 0 || dataColPos >= dataCols.length) return;
+          const anchor = this.state.rangeAnchor;
+          this.state.selectionRange = { start: { row: anchor.row, col: anchor.col }, end: { row: rowIndex, col: dataColPos } };
+          this.#paintRows();
+        });
+        this.shadowRoot.addEventListener('mouseup', () => {
+          if (this.state.rangeSelecting) {
+            this.state.rangeSelecting = false;
+            this.state.rangeAnchor = null;
+          }
+        }, { once: false });
+      }
       if (editing) {
         cell.classList.add('editing');
         const commit = ({ value: nextValue, navigate } = {}) => {

@@ -42,6 +42,7 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 - `demo/master-detail.html` : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).
 - `demo/editing.html` : démo dédiée à l’édition inline et aux éditeurs extensibles.
 - `demo/clipboard.html` : démo du collage multi‑cellules (TSV/CSV) et Undo/Redo.
+  - Inclut la sélection rectangulaire (drag) et le copier (TSV) depuis la plage.
 
 ## Accessibilité (A11y)
 
@@ -411,6 +412,22 @@ grid.addEventListener('cell-edit-request', async (e) => {
   - Pas encore de sélection rectangulaire souris (copie multi‑cell par drag). Le collage multi‑cell est prioritaire; la copie renvoie la valeur de la cellule.
   - Les validations avancées doivent être faites côté éditeur (ex. `text` avec `textType`, `validate`, `parse`) ou via un flux contrôlé.
 - Démo: `demo/clipboard.html`
+
+### Sélection rectangulaire & Fill Handle (expérimental)
+
+- Sélection rectangulaire:
+  - Souris: clic‑drag depuis une cellule ⇒ plage. Les cellules visibles de la plage reçoivent `aria-selected="true"`.
+  - Clavier (prochaines versions): Shift + flèches/Home/End/PageUp/Down.
+  - Config: `selectionRange.enabled: true` (défaut).
+- Copier (Cmd/Ctrl+C) depuis la plage:
+  - TSV par défaut. Les sauts de ligne/onglets sont neutralisés dans les cellules.
+  - Événements (prévu): `clipboard-copy({ range, text })`.
+- Coller (Cmd/Ctrl+V):
+  - Voir section précédente “Presse‑papiers”.
+- Fill handle:
+  - Une poignée (coin bas‑droite) apparaît sur la plage (application du motif sur la zone étendue - à venir).
+  - Config: `fillHandle.enabled: true` (défaut).
+
 
 
 - Deux chemins possibles pour définir l’éditeur d’une colonne:

@@ -118,6 +118,12 @@ const defaultConfig = {
   clipboard: {
     enabled: true
   },
+  selectionRange: {
+    enabled: true
+  },
+  fillHandle: {
+    enabled: true
+  },
   selection: {
     mode: 'single', // single | multi
     showCheckboxes: false,
