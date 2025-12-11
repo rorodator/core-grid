@@ -61,6 +61,8 @@ export class CoreGridElement extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this.shadowRoot.appendChild(template.content.cloneNode(true));
+    // Make host focusable to keep Tab events within the component when virtualized rows leave the DOM
+    if (this.tabIndex == null) { try { this.tabIndex = -1; } catch {} }
 
     this.configManager = new ConfigManager();
     this.filterRegistry = new FilterRendererRegistry();
@@ -149,18 +151,26 @@ export class CoreGridElement extends HTMLElement {
     this.#emit('grid-ready', { version: '1.0.0' });
     window.addEventListener('resize', this.handleWindowResize);
     this.#syncVerticalScrollbarGap();
+    // Mark user-driven scroll to relax auto scroll-into-view during manual scrolling
+    this.state.userScrollUntil = 0;
+    this.state.lastNavUntil = 0;
+    const markUserScroll = () => { this.state.userScrollUntil = Date.now() + 400; };
+    const sc = this.$?.scroll;
+    ['wheel', 'touchstart', 'pointerdown', 'mousedown'].forEach((ev) => {
+      sc?.addEventListener?.(ev, markUserScroll, { passive: true });
+    });
     // Ensure any focused cell/row is visible (also for programmatic focus from outside)
     this.shadowRoot.addEventListener('focusin', (event) => {
       const target = event.target;
       if (!target) return;
       const cell = target.closest?.('.grid-cell');
       if (cell) {
-        this.#scrollCellIntoView(cell);
+        if (!this.#isUserScrolling()) this.#scrollCellIntoView(cell);
         return;
       }
       const row = target.closest?.('.grid-row');
       if (row) {
-        this.#scrollRowIntoView(row);
+        if (!this.#isUserScrolling()) this.#scrollRowIntoView(row);
       }
     });
     // Global key capture: enable arrow navigation from selection checkboxes as well
@@ -404,10 +414,15 @@ export class CoreGridElement extends HTMLElement {
     if (cell) {
       const colIndex = Number(cell.dataset.colindex || '1');
       if (Number.isFinite(colIndex)) {
-        return { type: 'cell', rowIndex, colIndex };
+        const state = { type: 'cell', rowIndex, colIndex };
+        this.state.logicalFocus = state;
+        return state;
       }
     }
-    return { type: 'row', rowIndex };
+    const prevCol = this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.colIndex) ? this.state.logicalFocus.colIndex : undefined;
+    const state = { type: 'row', rowIndex, colIndex: prevCol };
+    this.state.logicalFocus = state;
+    return state;
   }
 
   /**
@@ -416,23 +431,47 @@ export class CoreGridElement extends HTMLElement {
    * @private
    */
   #restoreFocus(focusState) {
-    if (!focusState) return;
+    const logical = focusState || this.state.logicalFocus;
+    if (!logical) return;
     const rows = this.$?.virtual?.querySelectorAll?.('.grid-row');
     if (!rows || !rows.length) return;
     const targetRow = Array.from(rows).find(
-      (r) => Number(r.getAttribute('aria-rowindex')) === focusState.rowIndex + 1
+      (r) => Number(r.getAttribute('aria-rowindex')) === logical.rowIndex + 1
     );
-    if (!targetRow) return;
-    if (focusState.type === 'cell' && Number.isFinite(focusState.colIndex)) {
-      const cell = targetRow.querySelector?.(`[data-colindex="${focusState.colIndex}"]`);
+    if (!targetRow) { return; }
+    if (logical.type === 'cell' && Number.isFinite(logical.colIndex)) {
+      const cell = targetRow.querySelector?.(`[data-colindex="${logical.colIndex}"]`);
       if (cell) {
-        cell.focus?.();
+        if (this.#isUserScrolling()) {
+          try { cell.focus?.({ preventScroll: true }); } catch { cell.focus?.(); }
+        } else {
+          cell.focus?.();
+        }
+        this.state.logicalFocus = { ...logical };
         return;
       }
     }
-    targetRow.focus?.();
-    this.#scrollRowIntoView(targetRow);
+    if (this.#isUserScrolling()) {
+      try { targetRow.focus?.({ preventScroll: true }); } catch { targetRow.focus?.(); }
+    } else {
+      targetRow.focus?.();
+    }
+    if (!this.#isUserScrolling()) this.#scrollRowIntoView(targetRow);
+    this.state.logicalFocus = { type: 'row', rowIndex: logical.rowIndex, colIndex: Number.isFinite(logical.colIndex) ? logical.colIndex : this.state.logicalFocus?.colIndex };
   }
+
+  #isUserScrolling() {
+    const now = Date.now();
+    const user = (this.state.userScrollUntil || 0) > now;
+    const nav = (this.state.lastNavUntil || 0) > now;
+    return user && !nav;
+  }
+
+  #markKeyboardNav() {
+    this.state.lastNavUntil = Date.now() + 200;
+  }
+
+  // (AG-like) No out-of-DOM Tab jump: rely on logical focus + keyboard handlers when cell exists
 
   /**
    * Ensures the given cell is visible inside the scroll viewport.
@@ -3597,6 +3636,7 @@ export class CoreGridElement extends HTMLElement {
             return;
           }
           if (e.key === 'Tab') {
+            this.#markKeyboardNav();
             e.preventDefault();
             e.stopPropagation();
             const forward = !e.shiftKey;
@@ -3639,6 +3679,7 @@ export class CoreGridElement extends HTMLElement {
         // Single-Tab moves to next/prev cell directly (skip container)
         cb.addEventListener('keydown', (e) => {
           if (e.key === 'Tab') {
+            this.#markKeyboardNav();
             e.preventDefault();
             e.stopPropagation();
             const forward = !e.shiftKey;
@@ -3680,6 +3721,7 @@ export class CoreGridElement extends HTMLElement {
               this.#scrollRowIntoView(containerRow);
             }
           } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            this.#markKeyboardNav();
             e.preventDefault();
             e.stopPropagation();
             const current = Number(sel.dataset.colindex || '1');
@@ -3718,6 +3760,7 @@ export class CoreGridElement extends HTMLElement {
               this.#scrollRowIntoView(containerRow);
             }
           } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            this.#markKeyboardNav();
             e.preventDefault();
             e.stopPropagation();
             const current = Number(sel.dataset.colindex || '1');
@@ -3952,6 +3995,7 @@ export class CoreGridElement extends HTMLElement {
           }
           // Tabbing across cells (keeps focus within grid and ensures scroll)
           if (ev.key === 'Tab') {
+            this.#markKeyboardNav();
             ev.preventDefault();
             const forward = !ev.shiftKey;
             const current = Number(cell.dataset.colindex || '1');
@@ -3999,6 +4043,7 @@ export class CoreGridElement extends HTMLElement {
               const wantedAbs = currentAbs + (forward ? 1 : -1);
               const delta = this.configManager.get().rowHeight * (forward ? 1 : -1);
               if (Number.isFinite(wantedAbs) && this.$?.scroll) {
+                this.#markKeyboardNav();
                 this.$.scroll.scrollTop += delta;
                 requestAnimationFrame(() => {
                   const row = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${wantedAbs}"]`);
@@ -4014,6 +4059,7 @@ export class CoreGridElement extends HTMLElement {
           }
           // Basic cell-to-cell navigation
           if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+            this.#markKeyboardNav();
             ev.preventDefault();
           const current = Number(cell.dataset.colindex || '1');
           const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
@@ -4053,6 +4099,7 @@ export class CoreGridElement extends HTMLElement {
           }
           }
           if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            this.#markKeyboardNav();
             ev.preventDefault();
             const current = Number(cell.dataset.colindex || '1');
             const sibling = ev.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
@@ -4065,6 +4112,7 @@ export class CoreGridElement extends HTMLElement {
             }
           }
           if (ev.key === 'Home' || ev.key === 'End') {
+            this.#markKeyboardNav();
             ev.preventDefault();
             const cells = rowEl.querySelectorAll('[data-colindex]');
             if (!cells || !cells.length) return;
