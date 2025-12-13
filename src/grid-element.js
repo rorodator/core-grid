@@ -214,6 +214,42 @@ export class CoreGridElement extends HTMLElement {
         this.#clearSelectionOverlay();
       }
     }, true);
+    // Copy/Cut from rectangle selection (TSV)
+    this.shadowRoot.addEventListener('copy', (e) => {
+      if (!this.state.selectionRect) return;
+      if (this.shadowRoot?.activeElement?.closest?.('.grid-cell.editing')) return;
+      const text = this.#buildTSVFromSelectionRect();
+      if (!text) return;
+      try {
+        e.clipboardData?.setData('text/plain', text);
+        e.preventDefault();
+      } catch {}
+    }, true);
+    this.shadowRoot.addEventListener('cut', (e) => {
+      if (!this.state.selectionRect) return;
+      if (this.shadowRoot?.activeElement?.closest?.('.grid-cell.editing')) return;
+      const text = this.#buildTSVFromSelectionRect();
+      if (!text) return;
+      try {
+        e.clipboardData?.setData('text/plain', text);
+        e.preventDefault();
+      } catch {}
+      // Clear selection cells (managed edit), respect editability
+      const rows = this.dataController.getRows?.() || [];
+      const dataCols = this.#getOrderedColumns() || [];
+      const { r1, c1, r2, c2 } = this.state.selectionRect;
+      const rmin = Math.max(0, Math.min(r1, r2));
+      const rmax = Math.min(rows.length - 1, Math.max(r1, r2));
+      const cmin = Math.max(0, Math.min(c1, c2));
+      const cmax = Math.min(dataCols.length - 1, Math.max(c1, c2));
+      for (let r = rmin; r <= rmax; r += 1) {
+        for (let c = cmin; c <= cmax; c += 1) {
+          const column = dataCols[c];
+          if (!this.#isCellEditable(column)) continue;
+          this.#commitEdit(r, column.field, '');
+        }
+      }
+    }, true);
     // Mark user-driven scroll to relax auto scroll-into-view during manual scrolling
     this.state.userScrollUntil = 0;
     this.state.lastNavUntil = 0;
@@ -689,6 +725,35 @@ export class CoreGridElement extends HTMLElement {
     this.state.rangeAnchor = null;
     try { this.$?.root?.classList?.remove('dragging'); } catch {}
     if (this.state.rangeOverlayEl) { this.state.rangeOverlayEl.remove(); this.state.rangeOverlayEl = null; }
+  }
+
+  /**
+   * Builds TSV text from the current selectionRect. Returns '' if invalid.
+   * @private
+   */
+  #buildTSVFromSelectionRect() {
+    const rect = this.state.selectionRect;
+    if (!rect) return '';
+    const rows = this.dataController.getRows?.() || [];
+    const dataCols = this.#getOrderedColumns() || [];
+    if (!rows.length || !dataCols.length) return '';
+    const rmin = Math.max(0, Math.min(rect.r1, rect.r2));
+    const rmax = Math.min(rows.length - 1, Math.max(rect.r1, rect.r2));
+    const cmin = Math.max(0, Math.min(rect.c1, rect.c2));
+    const cmax = Math.min(dataCols.length - 1, Math.max(rect.c1, rect.c2));
+    if (rmin > rmax || cmin > cmax) return '';
+    const lines = [];
+    for (let r = rmin; r <= rmax; r += 1) {
+      const line = [];
+      for (let c = cmin; c <= cmax; c += 1) {
+        const col = dataCols[c];
+        const value = rows[r]?.[col.field];
+        const s = value == null ? '' : String(value).replace(/\t/g, ' ').replace(/\r?\n/g, ' ');
+        line.push(s);
+      }
+      lines.push(line.join('\t'));
+    }
+    return lines.join('\n');
   }
   /**
    * Restores focus to the remembered logical cell/row if still present.

@@ -41,8 +41,10 @@ const columns = [
   { field: 'country', headerName: 'Pays', width: 140, filterable: true, filterType: 'multi-checkbox', filterParams: { options: countries } },
   { field: 'currency', headerName: 'Devise', width: 120, filterable: true, filterType: 'options', filterParams: { options: currencies } },
   { field: 'price', headerName: 'Prix', formatter: ({ value }) => {
+    // Afficher vide si la cellule est vide (ex: après un "couper")
+    if (value === '' || value === null || value === undefined) return '';
     const n = Number(value);
-    return Number.isFinite(n) ? `€${n.toFixed(2)}` : '€—';
+    return Number.isFinite(n) ? `€${n.toFixed(2)}` : '';
   }, filterable: true, filterType: 'number-range' },
   { field: 'change', headerName: 'Variation', formatter: ({ value }) => {
     const n = Number(value);
