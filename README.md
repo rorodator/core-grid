@@ -137,6 +137,17 @@ grid.setConfig({
 - Par défaut la pagination est active (`pagination.enabled = true`). Pour virtualiser tout le dataset sans barre de pagination, passez `pagination: false` (ou `pagination: { enabled: false }`) dans `setConfig`.
 - API runtime : `grid.disablePagination()` / `grid.enablePagination()` basculent le mode à chaud.
 
+### Infinite scroll (minimal)
+
+- Activation:
+  - `pagination: { enabled: false }`
+  - `infiniteScroll: { enabled: true, pageSize?: 200, thresholdPx?: 400 }`
+- Fonctionnement:
+  - Lorsque l’utilisateur atteint `thresholdPx` pixels du bas, la grille émet `data-request` avec `{ offset, limit }`.
+  - L’application charge la page suivante et appelle `grid.appendRows(rows, { done?: true })`.
+  - `appendRows` concatène aux données courantes (gère managed/controlled) et réinitialise `infiniteLoading` (sauf si `done: false`).
+  - Compatible virtualisation; groupings/filters contrôlés peuvent nécessiter un flux contrôlé complet selon vos besoins.
+
 ## Colonnes épinglées
 
 - Chaque colonne peut définir `pinned: 'left' | 'right'`. Les colonnes épinglées restent visibles et utilisent `position: sticky`.
@@ -236,6 +247,7 @@ grid.setConfig({
 - Par défaut (`columnAutoResize: true`), les colonnes se réajustent pour occuper toute la largeur disponible.
 - Passez `columnAutoResize: false` pour conserver strictement les `width` configurées (avec scroll horizontal si nécessaire).
 - Lorsque la grille est plus large que son parent, seule la zone centrale devient scrollable horizontalement ; les colonnes épinglées restent visibles.
+- Auto‑fit: double‑clic sur la poignée de redimension (entête) calcule automatiquement une largeur adaptée (basée sur l’en‑tête et un échantillon de valeurs visibles).
 
 ## Filtres avancés
 
@@ -405,6 +417,7 @@ grid.addEventListener('cell-edit-request', async (e) => {
   - Souris: cliquez une cellule (cellule active), puis faites glisser pour créer une sélection rectangulaire. Le focus reste sur l’ancre (comportement Excel).
   - Poignées: deux poignées sont affichées en haut‑gauche et bas‑droite; un drag depuis une poignée étend la zone. Par défaut, aucune copie de données n’est effectuée (extension visuelle uniquement).
   - Clavier: `Shift+↑/↓/←/→` étend la sélection depuis l’ancre, une cellule à la fois.
+- Souris: `Shift+click` sur une cellule étend la sélection depuis l’ancre jusqu’à la cellule cliquée (focus reste sur l’ancre).
   - Échap: annule un drag poignée en cours ou efface la sélection; sans sélection, floute la cellule courante.
 - Focus après extension:
   - `selectionRange.activeFocus: 'anchor'|'topLeft'|'bottomRight'` (défaut `'anchor'`).
