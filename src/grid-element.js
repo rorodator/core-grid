@@ -100,6 +100,9 @@ export class CoreGridElement extends HTMLElement {
       rangeStartY: 0,
       rangeAnchor: null, // { r,c }
       rangeOverlayEl: null,
+      // Linear history timeline with cursor (replaces dual stacks)
+      history: [],
+      historyPtr: 0,
       columnOrder: [],
       activeFilterField: null,
       activeFilterElement: null,
@@ -269,7 +272,7 @@ export class CoreGridElement extends HTMLElement {
         e.clipboardData?.setData('text/plain', text);
         e.preventDefault();
       } catch {}
-      // Clear selection cells (managed edit), respect editability
+      // Batch clear selection cells (managed edit), respect editability
       const rows = this.dataController.getRows?.() || [];
       const dataCols = this.#getOrderedColumns() || [];
       const { r1, c1, r2, c2 } = this.state.selectionRect;
@@ -277,13 +280,45 @@ export class CoreGridElement extends HTMLElement {
       const rmax = Math.min(rows.length - 1, Math.max(r1, r2));
       const cmin = Math.max(0, Math.min(c1, c2));
       const cmax = Math.min(dataCols.length - 1, Math.max(c1, c2));
+      const items = [];
       for (let r = rmin; r <= rmax; r += 1) {
+        const row = rows[r];
         for (let c = cmin; c <= cmax; c += 1) {
           const column = dataCols[c];
           if (!this.#isCellEditable(column)) continue;
-          this.#commitEdit(r, column.field, '');
+          const field = column.field;
+          const oldValue = row?.[field];
+          const key = this.selectionController.getKey?.(row);
+          const originalIndex = row?.__originalIndex ?? r;
+          items.push({ key, field, oldValue, newValue: '', originalIndex });
         }
       }
+      // Apply all changes with historyApplying to avoid per-cell stacking
+      this.state.historyApplying = true;
+      try {
+        for (const it of items) {
+          // find current row index
+          let rowIndex = -1;
+          const curRows = this.dataController.getRows?.() || [];
+          for (let i = 0; i < curRows.length; i += 1) {
+            if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
+          }
+          if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
+            rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
+          }
+          if (rowIndex === -1) continue;
+          this.dataController.updateCell(rowIndex, it.field, it.newValue);
+          this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
+        }
+      } finally {
+        this.state.historyApplying = false;
+      }
+      // Push batch entry into timeline and truncate future
+      if (!Array.isArray(this.state.history)) this.state.history = [];
+      this.state.history = this.state.history.slice(0, this.state.historyPtr);
+      this.state.history.push({ type: 'batch', items });
+      this.state.historyPtr += 1;
+      this.repaint();
     }, true);
     // Mark user-driven scroll to relax auto scroll-into-view during manual scrolling
     this.state.userScrollUntil = 0;
@@ -5074,19 +5109,30 @@ export class CoreGridElement extends HTMLElement {
     this.dataController.updateCell(rowIndex, field, value);
     this.#emit('cell-edited', { rowIndex, field, value });
     this.#paintRows();
-    // Push to undo stack (managed only)
+    // Push to history timeline (managed only)
     try {
       if (this.state.historyApplying) { return; }
       const editCfg = this.configManager.get().edit || {};
       const undoCfg = editCfg.undo || {};
       if (undoCfg.enabled !== false) {
         if (beforeKey !== undefined && beforeKey !== null && beforeValue !== value) {
-          this.state.undoStack.push({ key: beforeKey, field, oldValue: beforeValue, newValue: value, originalIndex: beforeOriginalIndex });
-          // cap size
+          // truncate future
+          if (Array.isArray(this.state.history) && Number.isFinite(this.state.historyPtr)) {
+            this.state.history = this.state.history.slice(0, this.state.historyPtr);
+          } else {
+            this.state.history = [];
+            this.state.historyPtr = 0;
+          }
+          // push entry
+          const entry = { type: 'cell', key: beforeKey, field, oldValue: beforeValue, newValue: value, originalIndex: beforeOriginalIndex };
+          this.state.history.push(entry);
+          // cap depth
           const maxDepth = typeof undoCfg.maxDepth === 'number' ? Math.max(1, undoCfg.maxDepth) : 200;
-          if (this.state.undoStack.length > maxDepth) this.state.undoStack.shift();
-          // clear redo on new action
-          this.state.redoStack = [];
+          if (this.state.history.length > maxDepth) {
+            this.state.history.shift();
+          } else {
+            this.state.historyPtr += 1;
+          }
         }
       }
     } catch {}
@@ -5472,9 +5518,24 @@ export class CoreGridElement extends HTMLElement {
   /**
    * Public API: can undo/redo
    */
-  canUndo() { return Array.isArray(this.state.undoStack) && this.state.undoStack.length > 0; }
-  canRedo() { return Array.isArray(this.state.redoStack) && this.state.redoStack.length > 0; }
-  clearHistory() { this.state.undoStack = []; this.state.redoStack = []; }
+  canUndo() {
+    const p = this.state.historyPtr ?? 0;
+    const h = this.state.history || [];
+    if (p > 0 && h.length) return true;
+    return Array.isArray(this.state.undoStack) && this.state.undoStack.length > 0;
+  }
+  canRedo() {
+    const p = this.state.historyPtr ?? 0;
+    const h = this.state.history || [];
+    if (p < h.length && h.length) return true;
+    return Array.isArray(this.state.redoStack) && this.state.redoStack.length > 0;
+  }
+  clearHistory() {
+    this.state.history = [];
+    this.state.historyPtr = 0;
+    this.state.undoStack = [];
+    this.state.redoStack = [];
+  }
 
   /**
    * Public API: enable/disable undo/redo hotkeys at runtime.
@@ -5492,9 +5553,78 @@ export class CoreGridElement extends HTMLElement {
   undo() {
     const editCfg = this.configManager.get().edit || {};
     if (editCfg.mode === 'controlled') return; // skip in controlled
+    // Timeline-first
+    const hist = this.state.history || [];
+    const ptr = this.state.historyPtr ?? 0;
+    if (ptr > 0 && hist.length) {
+      const entry = hist[ptr - 1];
+      if (!entry) return;
+      this.state.historyApplying = true;
+      try {
+        if (entry.type === 'batch' && Array.isArray(entry.items)) {
+          const curRows = this.dataController.getRows?.() || [];
+          for (const it of entry.items) {
+            let rowIndex = -1;
+            for (let i = 0; i < curRows.length; i += 1) {
+              if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
+            }
+            if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
+              rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
+            }
+            if (rowIndex === -1) continue;
+            this.dataController.updateCell(rowIndex, it.field, it.oldValue);
+            this.#emit('cell-edited', { rowIndex, field: it.field, value: it.oldValue });
+          }
+        } else if (entry.type === 'cell') {
+          const rows = this.dataController.getRows() || [];
+          let rowIndex = -1;
+          for (let i = 0; i < rows.length; i += 1) {
+            if (this.selectionController.getKey(rows[i]) === entry.key) { rowIndex = i; break; }
+          }
+          if (rowIndex === -1 && Number.isFinite(entry.originalIndex)) {
+            rowIndex = Math.min(rows.length - 1, Math.max(0, entry.originalIndex));
+          }
+          if (rowIndex !== -1) {
+            this.dataController.updateCell(rowIndex, entry.field, entry.oldValue);
+            this.#emit('cell-edited', { rowIndex, field: entry.field, value: entry.oldValue });
+          }
+        }
+      } finally {
+        this.state.historyApplying = false;
+      }
+      this.state.historyPtr = ptr - 1;
+      this.repaint();
+      return;
+    }
+    // Fallback legacy stacks
     if (!this.canUndo()) return;
     const entry = this.state.undoStack.pop();
     if (!entry) return;
+    // Batch undo
+    if (entry.type === 'batch' && Array.isArray(entry.items)) {
+      const inverse = { type: 'batch', items: entry.items.map(it => ({ ...it, oldValue: it.newValue, newValue: it.oldValue })) };
+      this.state.redoStack.push(inverse);
+      this.state.historyApplying = true;
+      try {
+        const curRows = this.dataController.getRows?.() || [];
+        for (const it of entry.items) {
+          let rowIndex = -1;
+          for (let i = 0; i < curRows.length; i += 1) {
+            if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
+          }
+          if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
+            rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
+          }
+          if (rowIndex === -1) continue;
+          this.dataController.updateCell(rowIndex, it.field, it.oldValue);
+          this.#emit('cell-edited', { rowIndex, field: it.field, value: it.oldValue });
+        }
+      } finally {
+        this.state.historyApplying = false;
+      }
+      this.repaint();
+      return;
+    }
     const { key, field, oldValue, newValue, originalIndex } = entry;
     // find row index by key in current view
     const rows = this.dataController.getRows() || [];
@@ -5532,9 +5662,78 @@ export class CoreGridElement extends HTMLElement {
   redo() {
     const editCfg = this.configManager.get().edit || {};
     if (editCfg.mode === 'controlled') return;
+    // Timeline-first
+    const hist = this.state.history || [];
+    const ptr = this.state.historyPtr ?? 0;
+    if (ptr < hist.length && hist.length) {
+      const entry = hist[ptr];
+      if (!entry) return;
+      this.state.historyApplying = true;
+      try {
+        if (entry.type === 'batch' && Array.isArray(entry.items)) {
+          const curRows = this.dataController.getRows?.() || [];
+          for (const it of entry.items) {
+            let rowIndex = -1;
+            for (let i = 0; i < curRows.length; i += 1) {
+              if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
+            }
+            if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
+              rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
+            }
+            if (rowIndex === -1) continue;
+            this.dataController.updateCell(rowIndex, it.field, it.newValue);
+            this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
+          }
+        } else if (entry.type === 'cell') {
+          const rows = this.dataController.getRows() || [];
+          let rowIndex = -1;
+          for (let i = 0; i < rows.length; i += 1) {
+            if (this.selectionController.getKey(rows[i]) === entry.key) { rowIndex = i; break; }
+          }
+          if (rowIndex === -1 && Number.isFinite(entry.originalIndex)) {
+            rowIndex = Math.min(rows.length - 1, Math.max(0, entry.originalIndex));
+          }
+          if (rowIndex !== -1) {
+            this.dataController.updateCell(rowIndex, entry.field, entry.newValue);
+            this.#emit('cell-edited', { rowIndex, field: entry.field, value: entry.newValue });
+          }
+        }
+      } finally {
+        this.state.historyApplying = false;
+      }
+      this.state.historyPtr = ptr + 1;
+      this.repaint();
+      return;
+    }
+    // Fallback legacy stacks
     if (!this.canRedo()) return;
     const entry = this.state.redoStack.pop();
     if (!entry) return;
+    // Batch redo
+    if (entry.type === 'batch' && Array.isArray(entry.items)) {
+      const inverse = { type: 'batch', items: entry.items.map(it => ({ ...it, oldValue: it.newValue, newValue: it.oldValue })) };
+      this.state.undoStack.push(inverse);
+      this.state.historyApplying = true;
+      try {
+        const curRows = this.dataController.getRows?.() || [];
+        for (const it of entry.items) {
+          let rowIndex = -1;
+          for (let i = 0; i < curRows.length; i += 1) {
+            if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
+          }
+          if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
+            rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
+          }
+          if (rowIndex === -1) continue;
+          this.dataController.updateCell(rowIndex, it.field, it.newValue);
+          this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
+        }
+      } finally {
+        this.state.historyApplying = false;
+      }
+      this.repaint();
+      return;
+    }
     const { key, field, oldValue, newValue, originalIndex } = entry;
     const rows = this.dataController.getRows() || [];
     let rowIndex = -1;
