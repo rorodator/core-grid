@@ -4,10 +4,7 @@ Résize colonne avec double‑clic pour “auto‑fit”.
 Frozen rows/columns supplémentaires si besoin.
 Performance et diagnostics
 Benchmarks avec gros datasets (100k+) et profiling.
-Event “render-stats” (ms pour paintRows, count rows, etc.) pour devtools custom.
 Range selection + fill handle (type Excel).
-Copy/paste multi‑cellules (texte/CSV), validation par colonne.
-Undo/Redo basique (pile locale) pour managed.
 Pagination/infini
 Mode “infinite scroll” (fetch à la volée) en plus de la pagination classique (événement data-request avec offset/limit).
 Sélection
@@ -16,4 +13,3 @@ Multi‑selection via drag “rubber band” (optionnelle).
 Ligne de statut/summary
 Footer “sum/avg/min/max” par colonne (client) avec possibilité d’override via summaryRenderer.
 Variables pour spacing/typography globales documentées.
-API état persistant

@@ -182,6 +182,22 @@ export const baseStyles = `
   min-width: 100%;
 }
 
+/* Rectangle selection (simple overlay) */
+.grid-popovers .range-overlay {
+  position: absolute;
+  border: 2px solid var(--core-grid-accent);
+  background: color-mix(in oklab, var(--core-grid-accent) 18%, transparent);
+  pointer-events: none;
+  z-index: 22;
+}
+
+/* During rectangle drag, prevent native text selection */
+.grid-root.dragging, .grid-root.dragging * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+}
+
 .grid-root[data-auto-resize="true"] .grid-header-center {
   width: 100%;
 }

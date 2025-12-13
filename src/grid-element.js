@@ -92,6 +92,14 @@ export class CoreGridElement extends HTMLElement {
     this.state = {
       virtualRange: { startIndex: 0, endIndex: 0 },
       editing: null,
+      // simple rectangle selection state (overlay-based)
+      selectionRect: null, // { r1,c1,r2,c2 }
+      rangePending: false,
+      rangeSelecting: false,
+      rangeStartX: 0,
+      rangeStartY: 0,
+      rangeAnchor: null, // { r,c }
+      rangeOverlayEl: null,
       columnOrder: [],
       activeFilterField: null,
       activeFilterElement: null,
@@ -151,6 +159,61 @@ export class CoreGridElement extends HTMLElement {
     this.#emit('grid-ready', { version: '1.0.0' });
     window.addEventListener('resize', this.handleWindowResize);
     this.#syncVerticalScrollbarGap();
+    // Rectangle selection: pointerdown->pending, pointermove->selecting, pointerup->stop
+    this.shadowRoot.addEventListener('pointerdown', (e) => {
+      // Ignore non-left, editors, and non-cells
+      if (e.button !== 0) return;
+      if (!(e.target instanceof Element)) return;
+      if (e.target.closest?.('.grid-cell.editing')) return;
+      // Pour l'ancre, s'aligner exactement sur la cellule cliquée (comme le focus)
+      const cell = e.target.closest?.('.grid-cell');
+      const pos = this.#logicalCellFromCellElement(cell);
+      if (!pos) return;
+      // Do not block focus/click; just arm pending state
+      this.state.rangePending = true;
+      this.state.rangeStartX = e.clientX;
+      this.state.rangeStartY = e.clientY;
+      this.state.rangeAnchor = pos; // { r,c }
+    }, true);
+    this._rectMove = this._rectMove || ((e) => {
+      // Escapes if not armed
+      if (this.state.rangePending && !this.state.rangeSelecting) {
+        const dx = Math.abs(e.clientX - this.state.rangeStartX);
+        const dy = Math.abs(e.clientY - this.state.rangeStartY);
+        if (dx + dy > 4) {
+          this.state.rangeSelecting = true;
+          this.state.selectionRect = { r1: this.state.rangeAnchor.r, c1: this.state.rangeAnchor.c, r2: this.state.rangeAnchor.r, c2: this.state.rangeAnchor.c };
+          // add dragging class to prevent native selection
+          try { this.$?.root?.classList?.add('dragging'); } catch {}
+          // Clear any row selection when starting a rectangle selection
+          try { this.selectionController.clear?.(); } catch {}
+        }
+      }
+      if (!this.state.rangeSelecting) return;
+      const pos = this.#logicalPosFromPointer(e);
+      if (pos) {
+        this.state.selectionRect.r2 = pos.r;
+        this.state.selectionRect.c2 = pos.c;
+        this.#updateSelectionOverlay();
+      }
+    });
+    window.addEventListener('pointermove', this._rectMove, true);
+    this._rectUp = this._rectUp || (() => {
+      if (!this.state.rangeSelecting) { this.state.rangePending = false; this.state.rangeAnchor = null; return; }
+      this.state.rangeSelecting = false;
+      this.state.rangePending = false;
+      this.state.rangeAnchor = null;
+      // Keep overlay until next Tab/Arrow/click; remove dragging class
+      try { this.$?.root?.classList?.remove('dragging'); } catch {}
+    });
+    window.addEventListener('pointerup', this._rectUp, true);
+    // Clear rectangle selection on Tab/Arrows
+    this.shadowRoot.addEventListener('keydown', (e) => {
+      if (!this.state.selectionRect) return;
+      if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        this.#clearSelectionOverlay();
+      }
+    }, true);
     // Mark user-driven scroll to relax auto scroll-into-view during manual scrolling
     this.state.userScrollUntil = 0;
     this.state.lastNavUntil = 0;
@@ -481,6 +544,152 @@ export class CoreGridElement extends HTMLElement {
     return state;
   }
 
+  /**
+   * Returns the current .grid-cell under the pointer (clientX/clientY), robust against event target drift.
+   * Falls back to composedPath when elementFromPoint is unavailable.
+   * @private
+   */
+  #cellFromPointerEvent(e) {
+    try {
+      const el = this.shadowRoot?.elementFromPoint?.(e.clientX, e.clientY);
+      const cell = el && (el.closest ? el.closest('.grid-cell') : null);
+      if (cell && this.$?.virtual?.contains?.(cell)) return cell;
+    } catch {}
+    const path = e.composedPath ? e.composedPath() : [];
+    const cellFromPath = path.find((n) => n instanceof Element && n.classList?.contains?.('grid-cell'));
+    if (cellFromPath && this.$?.virtual?.contains?.(cellFromPath)) return cellFromPath;
+    if (e.target instanceof Element) {
+      const alt = e.target.closest?.('.grid-cell');
+      if (alt && this.$?.virtual?.contains?.(alt)) return alt;
+    }
+    return null;
+  }
+
+  /**
+   * Compute logical position { r, c } from pointer coordinates.
+   * Row is computed arithmétique sur la scroller (élimine les décalages Y),
+   * Colonne via elementFromPoint (data-colindex), fallback = ancre colonne.
+   * @private
+   */
+  #logicalPosFromPointer(e) {
+    const sc = this.$?.scroll;
+    const rowsRoot = this.$?.virtual || this.shadowRoot.querySelector('.grid-rows');
+    const start = this.state.virtualRange?.startIndex ?? 0;
+    const rows = this.dataController.getRows?.() || [];
+    const total = rows.length;
+    if (!sc || !rowsRoot || total <= 0) return null;
+    try {
+      // 1) Hit-test exact pour obtenir la row via elementFromPoint
+      const el = this.shadowRoot?.elementFromPoint?.(e.clientX, e.clientY);
+      const rowEl = el && (el.closest ? el.closest('.grid-row') : null);
+      const cellEl = el && (el.closest ? el.closest('.grid-cell') : null);
+      const selectionCol = this.#shouldRenderSelectionColumn();
+      const caretCol = this.#shouldRenderDetailCaretColumn();
+      const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+      let r = NaN;
+      let c = NaN;
+      if (rowEl) {
+        const idxAttr = rowEl.getAttribute('aria-rowindex');
+        const idx = idxAttr ? Number(idxAttr) - 1 : NaN;
+        if (Number.isFinite(idx)) r = Math.max(0, Math.min(total - 1, idx));
+      }
+      if (cellEl) {
+        const colIdx = Number(cellEl.getAttribute('data-colindex') || '0');
+        c = colIdx - base;
+      }
+      // 2) Fallback robustes si l’un des deux manque
+      if (!Number.isFinite(c) || c < 0) c = this.state.rangeAnchor?.c ?? 0;
+      if (!Number.isFinite(r)) {
+        // calcule r à partir de la première ligne rendue + hauteur mesurée pour éviter tout biais
+        const firstRendered = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${start + 1}"]`);
+        const firstTop = firstRendered ? firstRendered.getBoundingClientRect().top : sc.getBoundingClientRect().top;
+        const rowH = firstRendered ? firstRendered.getBoundingClientRect().height : (this.configManager.get().rowHeight || 36);
+        const vIdx = Math.floor((e.clientY - firstTop) / Math.max(1, rowH));
+        r = Math.max(0, Math.min(total - 1, start + vIdx));
+      }
+      return { r, c };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Convert a cell element to logical indices { r, c } (data column index excluding selection/caret columns).
+   * Returns null if not a data cell.
+   * @private
+   */
+  #logicalCellFromCellElement(cell) {
+    if (!(cell instanceof Element)) return null;
+    const rowEl = cell.closest?.('.grid-row');
+    const rAttr = rowEl?.getAttribute('aria-rowindex');
+    const r = rAttr ? Number(rAttr) - 1 : NaN;
+    const selectionCol = this.#shouldRenderSelectionColumn();
+    const caretCol = this.#shouldRenderDetailCaretColumn();
+    const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+    const c = Number(cell.getAttribute('data-colindex') || '0') - base;
+    if (!Number.isFinite(r) || !Number.isFinite(c) || c < 0) return null;
+    return { r, c };
+  }
+
+  /**
+   * Draw/update rectangle selection overlay from this.state.selectionRect.
+   * Uses first/last visible cells’ bounding rects; if out of view, silently no-op.
+   * @private
+   */
+  #updateSelectionOverlay() {
+    const rect = this.state.selectionRect;
+    const popovers = this.$?.popovers || this.shadowRoot.querySelector('.grid-popovers');
+    if (!rect || !popovers) { this.#clearSelectionOverlay(); return; }
+    const rowsRoot = this.$?.virtual || this.shadowRoot.querySelector('.grid-rows');
+    const sc = this.$?.scroll;
+    const rootEl = this.$?.root || this.shadowRoot.querySelector('.grid-root');
+    if (!rowsRoot || !sc || !rootEl) return;
+    const selectionCol = this.#shouldRenderSelectionColumn();
+    const caretCol = this.#shouldRenderDetailCaretColumn();
+    const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+    const rmin = Math.min(rect.r1, rect.r2);
+    const rmax = Math.max(rect.r1, rect.r2);
+    const cmin = Math.min(rect.c1, rect.c2);
+    const cmax = Math.max(rect.c1, rect.c2);
+    const aRow = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${rmin + 1}"]`);
+    const bRow = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${rmax + 1}"]`);
+    if (!aRow || !bRow) return;
+    const a = aRow.querySelector?.(`[data-colindex="${base + cmin}"]`);
+    const b = bRow.querySelector?.(`[data-colindex="${base + cmax}"]`);
+    if (!(a && b)) return;
+    const rootRect = rootEl.getBoundingClientRect();
+    const ra = a.getBoundingClientRect();
+    const rb = b.getBoundingClientRect();
+    // Position overlay relative to grid root (no manual scroll offsets)
+    const left = Math.min(ra.left, rb.left) - rootRect.left;
+    const top = Math.min(ra.top, rb.top) - rootRect.top;
+    const right = Math.max(ra.right, rb.right) - rootRect.left;
+    const bottom = Math.max(ra.bottom, rb.bottom) - rootRect.top;
+    let ov = this.state.rangeOverlayEl;
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'range-overlay';
+      popovers.appendChild(ov);
+      this.state.rangeOverlayEl = ov;
+    }
+    ov.style.left = `${left}px`;
+    ov.style.top = `${top}px`;
+    ov.style.width = `${Math.max(0, right - left)}px`;
+    ov.style.height = `${Math.max(0, bottom - top)}px`;
+  }
+
+  /**
+   * Clear overlay and logical rectangle selection.
+   * @private
+   */
+  #clearSelectionOverlay() {
+    this.state.selectionRect = null;
+    this.state.rangePending = false;
+    this.state.rangeSelecting = false;
+    this.state.rangeAnchor = null;
+    try { this.$?.root?.classList?.remove('dragging'); } catch {}
+    if (this.state.rangeOverlayEl) { this.state.rangeOverlayEl.remove(); this.state.rangeOverlayEl = null; }
+  }
   /**
    * Restores focus to the remembered logical cell/row if still present.
    * @param {{ type: 'cell'|'row', rowIndex: number, colIndex?: number } | null} focusState
@@ -1893,6 +2102,8 @@ export class CoreGridElement extends HTMLElement {
       const focusState = this.#rememberFocus();
       this.#updateVirtualRange();
       this.#paintRows();
+      // Keep rectangle selection overlay in sync with scroll and virtualization
+      if (this.state.selectionRect) this.#updateSelectionOverlay();
       if (this.$?.headerScroll) {
         this.$.headerScroll.scrollLeft = this.$.scroll.scrollLeft;
       }
@@ -4041,6 +4252,8 @@ export class CoreGridElement extends HTMLElement {
         cell.addEventListener('click', (ev) => {
           // Ignore clicks from active editors
           if (ev.target && ev.target.closest && ev.target.closest('.grid-cell.editing')) return;
+          // If a rectangle selection exists and user clicks elsewhere, clear it
+          if (this.state.selectionRect) this.#clearSelectionOverlay();
           cell.focus();
         });
         cell.tabIndex = 0;
