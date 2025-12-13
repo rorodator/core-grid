@@ -215,6 +215,46 @@ export class CoreGridElement extends HTMLElement {
       try { this.$?.root?.classList?.remove('dragging'); } catch {}
     });
     window.addEventListener('pointerup', this._rectUp, true);
+    // Shift+click: extend rectangle selection from anchor to clicked cell (no data write)
+    this.shadowRoot.addEventListener('click', (e) => {
+      if (!e.shiftKey) return;
+      if (this.state.editing) return;
+      const cell = e.target?.closest?.('.grid-cell');
+      if (!cell || !this.$?.virtual?.contains?.(cell)) return;
+      const pos = this.#logicalCellFromCellElement(cell);
+      if (!pos) return;
+      e.preventDefault(); e.stopPropagation();
+      const rows = this.dataController.getRows?.() || [];
+      const cols = this.#getOrderedColumns() || [];
+      if (!rows.length || !cols.length) return;
+      // Ensure anchor exists
+      let anchor = this.state.rangeAnchor;
+      if (!anchor) {
+        // Prefer current focused logical cell
+        let logical = null;
+        try {
+          const ae = this.shadowRoot.activeElement;
+          const focusedCell = ae?.closest?.('.grid-cell');
+          logical = this.#logicalCellFromCellElement(focusedCell);
+        } catch {}
+        const selectionCol = this.#shouldRenderSelectionColumn();
+        const caretCol = this.#shouldRenderDetailCaretColumn();
+        const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+        if (!logical && this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.rowIndex) && Number.isFinite(this.state.logicalFocus.colIndex)) {
+          logical = { r: this.state.logicalFocus.rowIndex, c: this.state.logicalFocus.colIndex - base };
+        }
+        const r = Math.max(0, Math.min(rows.length - 1, logical?.r ?? pos.r));
+        const c = Math.max(0, Math.min(cols.length - 1, logical?.c ?? pos.c));
+        anchor = { r, c };
+        this.state.rangeAnchor = anchor;
+        this.state.selectionRect = { r1: r, c1: c, r2: r, c2: c };
+      }
+      // Build rectangle and update overlay; keep focus on anchor (Excel-like)
+      this.state.selectionRect = this.#normalizeRect({ r1: anchor.r, c1: anchor.c, r2: pos.r, c2: pos.c });
+      this.#updateSelectionOverlay();
+      // Refocus anchor to preserve active cell behavior
+      try { this.#focusLogicalCell(anchor.r, anchor.c, { preventScroll: true }); } catch {}
+    }, true);
     // Fill handle drag: global move/up listeners
     this._fillMove = this._fillMove || ((e) => this.#onFillMove(e));
     this._fillUp = this._fillUp || ((e) => this.#onFillUp(e));
@@ -1383,6 +1423,20 @@ export class CoreGridElement extends HTMLElement {
     this.#render();
   }
 
+  /**
+   * Appends rows to the current dataset (managed/controlled) and optionally clears the infinite loading flag.
+   * @param {Array<object>} rows
+   * @param {{ done?: boolean }} options
+   */
+  appendRows(rows = [], options = {}) {
+    const all = this.dataController.getAllRows?.() || [];
+    const next = all.concat(Array.isArray(rows) ? rows : []);
+    const controlled = this.configManager.get().dataMode === 'controlled';
+    this.setData(next, { controlled });
+    if (options.done !== false) {
+      this.state.infiniteLoading = false;
+    }
+  }
   setLanguage(locale) {
     this.configManager.setLocale(locale);
     this.#render();
@@ -2597,6 +2651,19 @@ export class CoreGridElement extends HTMLElement {
         this.#repositionPinPopover();
       }
       this.#restoreFocus(focusState);
+      // Infinite scroll trigger (minimal)
+      const inf = (this.configManager.get().infiniteScroll || {});
+      const pagination = this.configManager.get().pagination || {};
+      if (inf.enabled === true && pagination.enabled === false && this.$?.scroll && !this.state.infiniteLoading) {
+        const view = this.$.scroll;
+        const remaining = (view.scrollHeight - (view.scrollTop + view.clientHeight));
+        if (remaining <= Math.max(0, Number(inf.thresholdPx) || 400)) {
+          const all = this.dataController.getAllRows?.() || [];
+          const limit = Math.max(1, Number(inf.pageSize) || 200);
+          this.state.infiniteLoading = true;
+          this.#emit('data-request', { offset: all.length, limit });
+        }
+      }
     });
   }
 
@@ -5758,6 +5825,10 @@ export class CoreGridElement extends HTMLElement {
       this.boundResizeEnd = this.boundResizeEnd || this.#handleResizeEnd.bind(this);
       window.addEventListener('mousemove', this.boundResizeMove);
       window.addEventListener('mouseup', this.boundResizeEnd);
+    });
+    handle.addEventListener('dblclick', (event) => {
+      event.stopPropagation();
+      this.#autoFitColumn(column.field);
     });
   }
 

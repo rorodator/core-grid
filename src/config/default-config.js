@@ -226,6 +226,14 @@ const defaultConfig = {
     export: 'none',             // 'none' | 'text' | 'html'
     exportExtractor: null
   },
+  /**
+   * Infinite scroll minimal mode (append-on-demand).
+   */
+  infiniteScroll: {
+    enabled: false,
+    pageSize: 200,
+    thresholdPx: 400
+  },
   rowHeight: 36,
   bufferSize: 5,
   filterTrigger: 'blur',
