@@ -394,8 +394,29 @@ grid.addEventListener('cell-edit-request', async (e) => {
     - `esc: 'stay'|'move'`:   comportement après annulation par Escape
   - API à chaud: `grid.setEditNavigation({ enter?: 'stay'|'move', esc?: 'stay'|'move' })`
   - Les éditeurs signalent Enter par `navigate: { intent: 'enter' }`; la grille applique la préférence.
+  - Clic extérieur: si vous cliquez hors de la cellule en cours d’édition, l’éditeur perd le focus et commit/annule selon son type; hors de la grille, les hotkeys (ex: Undo) peuvent être désactivés (voir `demo/state.html`).
 
 ### Éditeurs de cellule (extensible)
+### Sélection rectangulaire (style Excel) & poignées
+
+- Activation:
+  - `selectionRange.enabled: true` (défaut)
+- Utilisation:
+  - Souris: cliquez une cellule (cellule active), puis faites glisser pour créer une sélection rectangulaire. Le focus reste sur l’ancre (comportement Excel).
+  - Poignées: deux poignées sont affichées en haut‑gauche et bas‑droite; un drag depuis une poignée étend la zone. Par défaut, aucune copie de données n’est effectuée (extension visuelle uniquement).
+  - Clavier: `Shift+↑/↓/←/→` étend la sélection depuis l’ancre, une cellule à la fois.
+  - Échap: annule un drag poignée en cours ou efface la sélection; sans sélection, floute la cellule courante.
+- Focus après extension:
+  - `selectionRange.activeFocus: 'anchor'|'topLeft'|'bottomRight'` (défaut `'anchor'`).
+    - `'anchor'`: garde le focus sur l’ancre (XL‑like).
+    - `'topLeft'|'bottomRight'`: “snap” le focus au coin correspondant après un drag poignée.
+- Copier / Couper:
+  - `Cmd/Ctrl+C` copie la sélection rectangulaire en TSV.
+  - `Cmd/Ctrl+X` vide les cellules éditables de la zone et ajoute une seule entrée “batch” à l’historique (undo/redo).
+- Supprimer:
+  - `Delete` ou `Backspace` (macOS): vide la zone sélectionnée; s’il n’y a pas de sélection, vide uniquement la cellule active.
+  - Ignoré si un éditeur `input/textarea/select` a le focus.
+
 ### Presse‑papiers (collage multi‑cellules)
 
 - Activation:
@@ -407,10 +428,23 @@ grid.addEventListener('cell-edit-request', async (e) => {
   - Respect de l’éditabilité (`column.editable === true`), colonnes dédiées (sélection/caret) ignorées.
   - Les valeurs sont appliquées cellule par cellule (mode géré) et peuvent être annulées via `grid.undo()` (pile locale).
   - Le parsing est volontairement simple (TSV prioritaire). Pour des conversions avancées, exposez des éditeurs/formatters cohérents ou implémentez en contrôlé.
-- Limites (v1):
-  - Pas encore de sélection rectangulaire souris (copie multi‑cell par drag). Le collage multi‑cell est prioritaire; la copie renvoie la valeur de la cellule.
   - Les validations avancées doivent être faites côté éditeur (ex. `text` avec `textType`, `validate`, `parse`) ou via un flux contrôlé.
 - Démo: `demo/clipboard.html`
+
+### Undo / Redo (pile locale, mode géré)
+
+- Configuration:
+  - `edit.undo.enabled: true` (défaut)
+  - `edit.undo.maxDepth: number` (défaut: 200)
+  - `edit.undo.hotkeys: true` — active les raccourcis clavier
+- Comportement:
+  - Timeline linéaire avec curseur: toute nouvelle action utilisateur après un Undo tronque le futur avant de pousser la nouvelle entrée.
+  - Entrées: `type: 'cell'` (édition unitaire) et `type: 'batch'` (couper/supprimer sur zone).
+  - APIs: `grid.undo()`, `grid.redo()`, `grid.clearHistory()`, `grid.setUndoHotkeys(enabled)`.
+- Raccourcis:
+  - macOS: `Cmd+Z` (Undo), `Cmd+Shift+Z` (Redo).
+  - Windows/Linux: `Ctrl+Z` (Undo), `Ctrl+Y` ou `Ctrl+Shift+Z` (Redo).
+  - Les hotkeys sont ignorés si un éditeur `input/textarea/select` a le focus.
 
 
 - Deux chemins possibles pour définir l’éditeur d’une colonne:
