@@ -214,6 +214,41 @@ export class CoreGridElement extends HTMLElement {
         this.#clearSelectionOverlay();
       }
     }, true);
+    // Undo/Redo hotkeys (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y)
+    const hotkeyHandler = (e) => {
+      const editCfg = this.configManager.get().edit || {};
+      const undoCfg = editCfg.undo || {};
+      const hotkeys = undoCfg.hotkeys !== false;
+      const managed = editCfg.mode !== 'controlled';
+      if (!managed || !undoCfg.enabled || !hotkeys) return;
+      // Ignore if typing inside an active editor (let the input handle its own undo)
+      const ae = this.shadowRoot.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest?.('.grid-cell.editing'))) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      // Undo: Cmd/Ctrl + Z (no Shift)
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault(); e.stopPropagation();
+        this.undo?.();
+        return;
+      }
+      // Redo:
+      // - macOS: Cmd+Shift+Z only (avoid Cmd+Y which est réservé au navigateur)
+      // - Windows/Linux: Ctrl+Y or Ctrl+Shift+Z
+      const isMac = navigator.platform?.toLowerCase?.().includes('mac') || navigator.userAgent?.toLowerCase?.().includes('mac');
+      if ( (k === 'z' && e.shiftKey) || (!isMac && k === 'y') ) {
+        e.preventDefault(); e.stopPropagation();
+        this.redo?.();
+        return;
+      }
+    };
+    this._undoRedoHotkeys = this._undoRedoHotkeys || hotkeyHandler;
+    // Attach at both shadowRoot and window to be resilient to focus retargeting
+    this.shadowRoot.addEventListener('keydown', this._undoRedoHotkeys, true);
+    window.addEventListener('keydown', this._undoRedoHotkeys, true);
     // Copy/Cut from rectangle selection (TSV)
     this.shadowRoot.addEventListener('copy', (e) => {
       if (!this.state.selectionRect) return;
@@ -548,6 +583,10 @@ export class CoreGridElement extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener('resize', this.handleWindowResize);
+    if (this._undoRedoHotkeys) {
+      try { this.shadowRoot.removeEventListener('keydown', this._undoRedoHotkeys, true); } catch {}
+      try { window.removeEventListener('keydown', this._undoRedoHotkeys, true); } catch {}
+    }
   }
 
   /**
@@ -5071,12 +5110,16 @@ export class CoreGridElement extends HTMLElement {
     const { tab = false, shift = false, stay = false } = nav || {};
     const columns = this.#getOrderedColumns();
     const isEditable = (col) => this.#isCellEditable(col);
+    // base index for data cells in DOM (accounts for selection/caret columns)
+    const selectionCol = this.#shouldRenderSelectionColumn();
+    const caretCol = this.#shouldRenderDetailCaretColumn();
+    const baseIndex = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
     if (stay) {
       // Sortir l'éditeur, repeindre et refocus la même cellule
       this.#paintRows();
       requestAnimationFrame(() => {
         const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-        const target = rowNode?.querySelector?.(`[data-colindex="${colIndex + 1}"]`);
+        const target = rowNode?.querySelector?.(`[data-colindex="${baseIndex + colIndex}"]`);
         if (target) {
           target.focus();
           this.#scrollCellIntoView(target);
@@ -5105,7 +5148,7 @@ export class CoreGridElement extends HTMLElement {
         // Focus explicite de l'éditeur (ou de la cellule) de destination
         requestAnimationFrame(() => {
           const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${nextRow + 1}"]`);
-          const cellNode = rowNode?.querySelector?.(`[data-colindex="${nextCol + 1}"]`);
+          const cellNode = rowNode?.querySelector?.(`[data-colindex="${baseIndex + nextCol}"]`);
           const editorEl = cellNode?.querySelector?.('input,select,textarea,button');
           if (editorEl) {
             try { editorEl.focus(); } catch {}
@@ -5432,6 +5475,16 @@ export class CoreGridElement extends HTMLElement {
   canUndo() { return Array.isArray(this.state.undoStack) && this.state.undoStack.length > 0; }
   canRedo() { return Array.isArray(this.state.redoStack) && this.state.redoStack.length > 0; }
   clearHistory() { this.state.undoStack = []; this.state.redoStack = []; }
+
+  /**
+   * Public API: enable/disable undo/redo hotkeys at runtime.
+   * @param {boolean} enabled
+   */
+  setUndoHotkeys(enabled = true) {
+    const edit = this.configManager.get().edit || {};
+    const undo = edit.undo || {};
+    this.configManager.update({ edit: { ...edit, undo: { ...undo, hotkeys: !!enabled } } });
+  }
 
   /**
    * Public API: undo last managed edit

@@ -182,7 +182,11 @@ const defaultConfig = {
      */
     undo: {
       enabled: true,
-      maxDepth: 200
+      maxDepth: 200,
+      /**
+       * Enable Ctrl/Cmd+Z (undo), Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y (redo)
+       */
+      hotkeys: true
     }
   },
   /**

@@ -216,4 +216,15 @@ window.grid = grid;
   container.appendChild(btnApiDemo);
 })();
 
+// Désactiver Ctrl/Cmd+Z/Y quand on clique hors de la grille; réactiver quand la grille reprend le focus
+(() => {
+  const enableHotkeys = (on) => grid.setUndoHotkeys?.(!!on);
+  document.addEventListener('mousedown', (e) => {
+    const root = grid.shadowRoot;
+    const inside = root && e.composedPath().some((n) => n === grid || (n instanceof Node && root.contains(n)));
+    enableHotkeys(inside);
+  }, true);
+  // Réactive automatiquement quand un élément de la grille prend le focus
+  grid.shadowRoot?.addEventListener('focusin', () => enableHotkeys(true), true);
+})();
 
