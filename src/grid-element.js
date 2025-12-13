@@ -428,7 +428,8 @@ export class CoreGridElement extends HTMLElement {
     }, true);
     // Delete clears selection (batch) or single focused cell (no editor active)
     this.shadowRoot.addEventListener('keydown', (e) => {
-      if (e.key !== 'Delete') return;
+      // macOS keyboards envoient souvent 'Backspace' pour la touche suppression
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       const ae = this.shadowRoot.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest?.('.grid-cell.editing'))) {
         return;
