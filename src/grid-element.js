@@ -426,6 +426,80 @@ export class CoreGridElement extends HTMLElement {
       this.state.historyPtr += 1;
       this.repaint();
     }, true);
+    // Delete clears selection (batch) or single focused cell (no editor active)
+    this.shadowRoot.addEventListener('keydown', (e) => {
+      if (e.key !== 'Delete') return;
+      const ae = this.shadowRoot.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest?.('.grid-cell.editing'))) {
+        return;
+      }
+      const rows = this.dataController.getRows?.() || [];
+      const dataCols = this.#getOrderedColumns?.() || [];
+      if (!rows.length || !dataCols.length) return;
+      e.preventDefault(); e.stopPropagation();
+      // Batch clear when a rectangle selection is active
+      if (this.state.selectionRect) {
+        const { r1, c1, r2, c2 } = this.state.selectionRect;
+        const rmin = Math.max(0, Math.min(r1, r2));
+        const rmax = Math.min(rows.length - 1, Math.max(r1, r2));
+        const cmin = Math.max(0, Math.min(c1, c2));
+        const cmax = Math.min(dataCols.length - 1, Math.max(c1, c2));
+        const items = [];
+        for (let r = rmin; r <= rmax; r += 1) {
+          const row = rows[r];
+          for (let c = cmin; c <= cmax; c += 1) {
+            const column = dataCols[c];
+            if (!this.#isCellEditable?.(column)) continue;
+            const field = column.field;
+            const oldValue = row?.[field];
+            if (oldValue == null || oldValue === '') continue;
+            const key = this.selectionController.getKey?.(row);
+            const originalIndex = row?.__originalIndex ?? r;
+            items.push({ key, field, oldValue, newValue: '', originalIndex });
+          }
+        }
+        if (!items.length) return;
+        this.state.historyApplying = true;
+        try {
+          for (const it of items) {
+            let rowIndex = -1;
+            const curRows = this.dataController.getRows?.() || [];
+            for (let i = 0; i < curRows.length; i += 1) {
+              if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
+            }
+            if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
+              rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
+            }
+            if (rowIndex === -1) continue;
+            this.dataController.updateCell(rowIndex, it.field, it.newValue);
+            this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
+          }
+        } finally {
+          this.state.historyApplying = false;
+        }
+        if (!Array.isArray(this.state.history)) this.state.history = [];
+        this.state.history = this.state.history.slice(0, this.state.historyPtr);
+        this.state.history.push({ type: 'batch', items });
+        this.state.historyPtr += 1;
+        this.repaint();
+        return;
+      }
+      // Otherwise, clear single focused cell using the managed commit path
+      try {
+        const cellEl = ae?.closest?.('.grid-cell');
+        const rowEl = cellEl?.closest?.('.grid-row');
+        const rAttr = rowEl?.getAttribute('aria-rowindex');
+        const rowIndex = rAttr ? (Number(rAttr) - 1) : -1;
+        const field = cellEl?.dataset?.field;
+        if (!field || rowIndex < 0) return;
+        const column = (this.configManager.getColumns?.() || []).find(c => c.field === field);
+        if (!this.#isCellEditable?.(column)) return;
+        const beforeRow = this.dataController.getRow?.(rowIndex);
+        const beforeValue = beforeRow ? beforeRow[field] : undefined;
+        if (beforeValue == null || beforeValue === '') return;
+        this.#commitEdit(rowIndex, field, '');
+      } catch {}
+    }, true);
     // Mark user-driven scroll to relax auto scroll-into-view during manual scrolling
     this.state.userScrollUntil = 0;
     this.state.lastNavUntil = 0;
