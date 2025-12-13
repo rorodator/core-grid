@@ -223,7 +223,8 @@ export class CoreGridElement extends HTMLElement {
     // Clear rectangle selection on Tab/Arrows/Escape
     this.shadowRoot.addEventListener('keydown', (e) => {
       if (!this.state.selectionRect) return;
-      if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      // Clear on Tab always; on Arrows only if Shift n'est pas enfoncé (Shift+Arrows gère l'extension)
+      if (e.key === 'Tab' || ((e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey)) {
         this.#clearSelectionOverlay();
       }
       if (e.key === 'Escape') {
@@ -247,6 +248,68 @@ export class CoreGridElement extends HTMLElement {
           }
         } catch {}
       }
+    }, true);
+    // Keyboard rectangle selection: Shift + Arrow keys to extend from anchor
+    this.shadowRoot.addEventListener('keydown', (e) => {
+      if (!e.shiftKey) return;
+      if (this.state.editing) return; // editors handle their own keys
+      const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+      if (!isArrow) return;
+      e.preventDefault(); e.stopPropagation();
+      // Determine anchor { r, c }
+      const rows = this.dataController.getRows?.() || [];
+      const cols = this.#getOrderedColumns() || [];
+      if (!rows.length || !cols.length) return;
+      const selectionCol = this.#shouldRenderSelectionColumn();
+      const caretCol = this.#shouldRenderDetailCaretColumn();
+      const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+      let anchor = this.state.rangeAnchor;
+      // If no selection yet, start from focused cell
+      if (!this.state.selectionRect) {
+        let logical = null;
+        try {
+          const ae = this.shadowRoot.activeElement;
+          const cellEl = ae?.closest?.('.grid-cell');
+          logical = this.#logicalCellFromCellElement(cellEl);
+          if (!logical && this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.rowIndex) && Number.isFinite(this.state.logicalFocus.colIndex)) {
+            logical = { r: this.state.logicalFocus.rowIndex, c: this.state.logicalFocus.colIndex - base };
+          }
+        } catch {}
+        const r = Math.max(0, Math.min(rows.length - 1, logical?.r ?? 0));
+        const c = Math.max(0, Math.min(cols.length - 1, logical?.c ?? 0));
+        this.state.selectionRect = { r1: r, c1: c, r2: r, c2: c };
+        anchor = { r, c };
+        this.state.rangeAnchor = anchor;
+      }
+      // With an existing selection, ensure we have an anchor; default to top-left
+      if (!anchor && this.state.selectionRect) {
+        const nr = this.#normalizeRect(this.state.selectionRect);
+        anchor = { r: nr.r1, c: nr.c1 };
+        this.state.rangeAnchor = { ...anchor };
+      }
+      if (!anchor) return;
+      const nr = this.#normalizeRect(this.state.selectionRect);
+      // Determine current end corner opposite to anchor
+      let end = { r: nr.r2, c: nr.c2 };
+      const anchorIsTopLeft = (anchor.r === nr.r1 && anchor.c === nr.c1);
+      const anchorIsBottomRight = (anchor.r === nr.r2 && anchor.c === nr.c2);
+      if (anchorIsBottomRight) {
+        end = { r: nr.r1, c: nr.c1 };
+      } else if (!anchorIsTopLeft) {
+        // If anchor is not exactly a corner (rare), treat top-left as anchor fallback
+        this.state.rangeAnchor = { r: nr.r1, c: nr.c1 };
+      }
+      // Move end by one cell in the arrow direction
+      if (e.key === 'ArrowRight') end.c += 1;
+      if (e.key === 'ArrowLeft') end.c -= 1;
+      if (e.key === 'ArrowDown') end.r += 1;
+      if (e.key === 'ArrowUp') end.r -= 1;
+      // Clamp to bounds
+      end.r = Math.max(0, Math.min(rows.length - 1, end.r));
+      end.c = Math.max(0, Math.min(cols.length - 1, end.c));
+      // Update rectangle and overlay
+      this.state.selectionRect = this.#normalizeRect({ r1: this.state.rangeAnchor.r, c1: this.state.rangeAnchor.c, r2: end.r, c2: end.c });
+      this.#updateSelectionOverlay();
     }, true);
     // Escape on single cell (not editing, no rectangle): blur the focused cell
     this.shadowRoot.addEventListener('keydown', (e) => {
