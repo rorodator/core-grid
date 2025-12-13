@@ -198,6 +198,17 @@ export const baseStyles = `
   user-select: none;
 }
 
+/* Fill handles (top-left and bottom-right) */
+.grid-popovers .range-handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--core-grid-accent);
+  border-radius: 2px;
+  pointer-events: auto;
+  box-shadow: 0 0 0 2px #fff;
+}
+
 .grid-root[data-auto-resize="true"] .grid-header-center {
   width: 100%;
 }

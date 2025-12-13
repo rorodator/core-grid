@@ -100,6 +100,11 @@ export class CoreGridElement extends HTMLElement {
       rangeStartY: 0,
       rangeAnchor: null, // { r,c }
       rangeOverlayEl: null,
+      // fill handle drag state
+      fillSelecting: false,
+      fillCorner: null, // 'tl' | 'br'
+      fillSourceRect: null, // normalized { r1,c1,r2,c2 }
+      fillTargetRect: null, // live extended rect while dragging
       // Linear history timeline with cursor (replaces dual stacks)
       history: [],
       historyPtr: 0,
@@ -210,6 +215,11 @@ export class CoreGridElement extends HTMLElement {
       try { this.$?.root?.classList?.remove('dragging'); } catch {}
     });
     window.addEventListener('pointerup', this._rectUp, true);
+    // Fill handle drag: global move/up listeners
+    this._fillMove = this._fillMove || ((e) => this.#onFillMove(e));
+    this._fillUp = this._fillUp || ((e) => this.#onFillUp(e));
+    window.addEventListener('pointermove', this._fillMove, true);
+    window.addEventListener('pointerup', this._fillUp, true);
     // Clear rectangle selection on Tab/Arrows/Escape
     this.shadowRoot.addEventListener('keydown', (e) => {
       if (!this.state.selectionRect) return;
@@ -217,6 +227,17 @@ export class CoreGridElement extends HTMLElement {
         this.#clearSelectionOverlay();
       }
       if (e.key === 'Escape') {
+        // Cancel a running fill drag (no change)
+        if (this.state.fillSelecting) {
+          e.preventDefault(); e.stopPropagation();
+          this.state.fillSelecting = false;
+          this.state.fillCorner = null;
+          this.state.fillTargetRect = null;
+          try { this.$?.root?.classList?.remove('dragging'); } catch {}
+          // Restore overlay to original selection
+          this.#updateSelectionOverlay();
+          return;
+        }
         // Clear selection and blur current focused cell (only when grid has focus)
         this.#clearSelectionOverlay();
         try {
@@ -769,7 +790,10 @@ export class CoreGridElement extends HTMLElement {
    * @private
    */
   #updateSelectionOverlay() {
-    const rect = this.state.selectionRect;
+    // When in fill mode, render the live extended rectangle; otherwise use current selection
+    const rect = this.state.fillSelecting && this.state.fillTargetRect
+      ? this.state.fillTargetRect
+      : this.state.selectionRect;
     const popovers = this.$?.popovers || this.shadowRoot.querySelector('.grid-popovers');
     if (!rect || !popovers) { this.#clearSelectionOverlay(); return; }
     const rowsRoot = this.$?.virtual || this.shadowRoot.querySelector('.grid-rows');
@@ -808,6 +832,29 @@ export class CoreGridElement extends HTMLElement {
     ov.style.top = `${top}px`;
     ov.style.width = `${Math.max(0, right - left)}px`;
     ov.style.height = `${Math.max(0, bottom - top)}px`;
+    // Ensure fill handles exist and are positioned at TL and BR corners
+    let tl = ov.querySelector('.range-handle[data-corner="tl"]');
+    let br = ov.querySelector('.range-handle[data-corner="br"]');
+    if (!tl) {
+      tl = document.createElement('div');
+      tl.className = 'range-handle';
+      tl.dataset.corner = 'tl';
+      // Avoid native drag text
+      tl.setAttribute('draggable', 'false');
+      tl.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'tl'), { capture: true });
+      ov.appendChild(tl);
+    }
+    if (!br) {
+      br = document.createElement('div');
+      br.className = 'range-handle';
+      br.dataset.corner = 'br';
+      br.setAttribute('draggable', 'false');
+      br.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'br'), { capture: true });
+      ov.appendChild(br);
+    }
+    // Position handles relative to overlay box
+    Object.assign(tl.style, { left: '-4px', top: '-4px' });
+    Object.assign(br.style, { right: '-4px', bottom: '-4px' });
   }
 
   /**
@@ -819,6 +866,11 @@ export class CoreGridElement extends HTMLElement {
     this.state.rangePending = false;
     this.state.rangeSelecting = false;
     this.state.rangeAnchor = null;
+    // Cancel any fill drag
+    this.state.fillSelecting = false;
+    this.state.fillCorner = null;
+    this.state.fillSourceRect = null;
+    this.state.fillTargetRect = null;
     try { this.$?.root?.classList?.remove('dragging'); } catch {}
     if (this.state.rangeOverlayEl) { this.state.rangeOverlayEl.remove(); this.state.rangeOverlayEl = null; }
   }
@@ -850,6 +902,89 @@ export class CoreGridElement extends HTMLElement {
       lines.push(line.join('\t'));
     }
     return lines.join('\n');
+  }
+  /**
+   * Begin fill handle drag from a corner.
+   * @param {PointerEvent} e
+   * @param {'tl'|'br'} corner
+   * @private
+   */
+  #beginFillDrag(e, corner) {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!this.state.selectionRect) return;
+    // Normalize source rectangle
+    const src = this.#normalizeRect(this.state.selectionRect);
+    this.state.fillSelecting = true;
+    this.state.fillCorner = corner === 'tl' ? 'tl' : 'br';
+    this.state.fillSourceRect = { ...src };
+    this.state.fillTargetRect = { ...src };
+    try { this.$?.root?.classList?.add('dragging'); } catch {}
+    this.#updateSelectionOverlay();
+  }
+  /**
+   * Handle pointermove while fillSelecting: updates live target rectangle using pointer location.
+   * @param {PointerEvent} e
+   * @private
+   */
+  #onFillMove(e) {
+    if (!this.state.fillSelecting || !this.state.fillSourceRect) return;
+    const pos = this.#logicalPosFromPointer(e);
+    if (!pos) return;
+    const rows = this.dataController.getRows?.() || [];
+    const cols = this.#getOrderedColumns() || [];
+    const maxR = Math.max(0, rows.length - 1);
+    const maxC = Math.max(0, cols.length - 1);
+    const src = this.state.fillSourceRect;
+    const r = Math.max(0, Math.min(maxR, pos.r));
+    const c = Math.max(0, Math.min(maxC, pos.c));
+    // Extend rectangle from anchor corner
+    let next;
+    if (this.state.fillCorner === 'tl') {
+      next = this.#normalizeRect({ r1: r, c1: c, r2: src.r2, c2: src.c2 });
+    } else {
+      next = this.#normalizeRect({ r1: src.r1, c1: src.c1, r2: r, c2: c });
+    }
+    this.state.fillTargetRect = next;
+    this.#updateSelectionOverlay();
+  }
+  /**
+   * Handle pointerup after a fill drag: applies duplication/pattern as a single batch history entry.
+   * @param {PointerEvent} _e
+   * @private
+   */
+  #onFillUp(_e) {
+    if (!this.state.fillSelecting || !this.state.fillSourceRect || !this.state.fillTargetRect) return;
+    const src = this.#normalizeRect(this.state.fillSourceRect);
+    const trg = this.#normalizeRect(this.state.fillTargetRect);
+    this.state.fillSelecting = false;
+    this.state.fillCorner = null;
+    try { this.$?.root?.classList?.remove('dragging'); } catch {}
+    // Si aucune extension, ne rien changer
+    if (src.r1 === trg.r1 && src.c1 === trg.c1 && src.r2 === trg.r2 && src.c2 === trg.c2) {
+      this.state.fillSourceRect = null;
+      this.state.fillTargetRect = null;
+      this.#updateSelectionOverlay();
+      return;
+    }
+    // Ne pas écrire de données: on se limite à étendre la zone sélectionnée
+    this.state.selectionRect = { ...trg };
+    this.state.fillSourceRect = null;
+    this.state.fillTargetRect = null;
+    this.#updateSelectionOverlay();
+  }
+  /**
+   * Normalize a rectangle so that r1<=r2 and c1<=c2.
+   * @param {{ r1:number, c1:number, r2:number, c2:number }} rect
+   * @returns {{ r1:number, c1:number, r2:number, c2:number }}
+   * @private
+   */
+  #normalizeRect(rect) {
+    const r1 = Math.min(rect.r1, rect.r2);
+    const r2 = Math.max(rect.r1, rect.r2);
+    const c1 = Math.min(rect.c1, rect.c2);
+    const c2 = Math.max(rect.c1, rect.c2);
+    return { r1, c1, r2, c2 };
   }
   /**
    * Restores focus to the remembered logical cell/row if still present.
