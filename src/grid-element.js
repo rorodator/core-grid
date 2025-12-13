@@ -526,6 +526,8 @@ export class CoreGridElement extends HTMLElement {
     });
     // Ensure any focused cell/row is visible (also for programmatic focus from outside)
     this.shadowRoot.addEventListener('focusin', (event) => {
+      // Keep logical focus up to date for single-cell operations (Delete/Backspace)
+      try { this.#rememberFocus(); } catch {}
       const target = event.target;
       if (!target) return;
       const cell = target.closest?.('.grid-cell');
