@@ -123,6 +123,11 @@ const defaultConfig = {
     showCheckboxes: false,
     primaryKey: null,
     keyGetter: null,
+    /**
+     * When true, clicking a data row selects it (additive with Ctrl/Cmd).
+     * Default: false (explicit opt-in via config/API).
+     */
+    clickToSelect: false,
     groupBehavior: 'none', // 'none' | 'toggle-descendants'
     columnWidth: 44
   },

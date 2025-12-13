@@ -210,12 +210,34 @@ export class CoreGridElement extends HTMLElement {
       try { this.$?.root?.classList?.remove('dragging'); } catch {}
     });
     window.addEventListener('pointerup', this._rectUp, true);
-    // Clear rectangle selection on Tab/Arrows
+    // Clear rectangle selection on Tab/Arrows/Escape
     this.shadowRoot.addEventListener('keydown', (e) => {
       if (!this.state.selectionRect) return;
       if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         this.#clearSelectionOverlay();
       }
+      if (e.key === 'Escape') {
+        // Clear selection and blur current focused cell (only when grid has focus)
+        this.#clearSelectionOverlay();
+        try {
+          const ae = this.shadowRoot.activeElement;
+          if (ae && this.$?.root?.contains?.(ae) && typeof ae.blur === 'function') {
+            ae.blur();
+          }
+        } catch {}
+      }
+    }, true);
+    // Escape on single cell (not editing, no rectangle): blur the focused cell
+    this.shadowRoot.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (this.state.editing) return; // handled by editors
+      if (this.state.selectionRect) return; // handled above
+      try {
+        const ae = this.shadowRoot.activeElement;
+        if (ae && this.$?.root?.contains?.(ae) && typeof ae.blur === 'function') {
+          ae.blur();
+        }
+      } catch {}
     }, true);
     // Undo/Redo hotkeys (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y)
     const hotkeyHandler = (e) => {
@@ -4012,7 +4034,11 @@ export class CoreGridElement extends HTMLElement {
       // Ignore click bubbling from active editors to avoid repaint/closing select
       if (event.target?.closest?.('.grid-cell.editing')) return;
       if (event.target?.closest?.('input,select,textarea,button')) return;
-      this.selectionController.selectRow(row, { additive: event.metaKey || event.ctrlKey });
+      // Click-to-select must be explicitly enabled by config/api
+      const selCfg = this.configManager.get().selection || {};
+      if (selCfg.clickToSelect === true) {
+        this.selectionController.selectRow(row, { additive: event.metaKey || event.ctrlKey });
+      }
       const detail = this.configManager.get().detail || {};
       if (detail.enabled && detail.openOnRowClick) {
         const key = this.selectionController.getKey(row);
@@ -5545,6 +5571,15 @@ export class CoreGridElement extends HTMLElement {
     const edit = this.configManager.get().edit || {};
     const undo = edit.undo || {};
     this.configManager.update({ edit: { ...edit, undo: { ...undo, hotkeys: !!enabled } } });
+  }
+
+  /**
+   * Public API: enable/disable click-to-select on rows at runtime.
+   * @param {boolean} enabled
+   */
+  setClickToSelect(enabled = true) {
+    const sel = this.configManager.get().selection || {};
+    this.configManager.update({ selection: { ...sel, clickToSelect: !!enabled } });
   }
 
   /**
