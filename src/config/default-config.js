@@ -131,6 +131,19 @@ const defaultConfig = {
     groupBehavior: 'none', // 'none' | 'toggle-descendants'
     columnWidth: 44
   },
+  /**
+   * Rectangle selection overlay and behavior.
+   */
+  selectionRange: {
+    enabled: true,
+    /**
+     * Where to keep the active focus after extending the rectangle via handles/keyboard.
+     * - 'anchor' (Excel-like): keep focus on the anchor cell (start of selection)
+     * - 'topLeft': move focus to the top-left cell of the rectangle
+     * - 'bottomRight': move focus to the bottom-right cell of the rectangle
+     */
+    activeFocus: 'anchor'
+  },
   columnPinning: {
     enabled: true,
     allowedPositions: 'both',

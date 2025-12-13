@@ -949,7 +949,7 @@ export class CoreGridElement extends HTMLElement {
     this.#updateSelectionOverlay();
   }
   /**
-   * Handle pointerup after a fill drag: applies duplication/pattern as a single batch history entry.
+   * Handle pointerup after a fill drag: only extends the selection rectangle (no data write).
    * @param {PointerEvent} _e
    * @private
    */
@@ -972,6 +972,37 @@ export class CoreGridElement extends HTMLElement {
     this.state.fillSourceRect = null;
     this.state.fillTargetRect = null;
     this.#updateSelectionOverlay();
+    // Optionally move focus according to selectionRange.activeFocus
+    try {
+      const mode = this.configManager.get()?.selectionRange?.activeFocus || 'anchor';
+      if (mode && mode !== 'anchor') {
+        const target = mode === 'topLeft' ? { r: trg.r1, c: trg.c1 } : { r: trg.r2, c: trg.c2 };
+        this.#focusLogicalCell(target.r, target.c, { preventScroll: true });
+      }
+    } catch {}
+  }
+  /**
+   * Programmatically focus a logical data cell by row/column indices.
+   * Returns true if a focusable cell was found and focused.
+   * @param {number} rowIndex
+   * @param {number} colIndex data column index (excluding selection/caret columns)
+   * @param {{ preventScroll?: boolean }} [opts]
+   * @private
+   */
+  #focusLogicalCell(rowIndex, colIndex, opts = {}) {
+    try {
+      const selectionCol = this.#shouldRenderSelectionColumn();
+      const caretCol = this.#shouldRenderDetailCaretColumn();
+      const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+      const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+      const cellNode = rowNode?.querySelector?.(`[data-colindex="${base + colIndex}"]`);
+      if (!cellNode) return false;
+      const preventScroll = opts && opts.preventScroll === true;
+      try { cellNode.focus?.({ preventScroll }); } catch { cellNode.focus?.(); }
+      return true;
+    } catch {
+      return false;
+    }
   }
   /**
    * Normalize a rectangle so that r1<=r2 and c1<=c2.
