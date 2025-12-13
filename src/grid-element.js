@@ -487,11 +487,26 @@ export class CoreGridElement extends HTMLElement {
       }
       // Otherwise, clear single focused cell using the managed commit path
       try {
-        const cellEl = ae?.closest?.('.grid-cell');
-        const rowEl = cellEl?.closest?.('.grid-row');
-        const rAttr = rowEl?.getAttribute('aria-rowindex');
-        const rowIndex = rAttr ? (Number(rAttr) - 1) : -1;
-        const field = cellEl?.dataset?.field;
+        let cellEl = ae?.closest?.('.grid-cell');
+        let rowIndex = -1;
+        let field = null;
+        if (cellEl) {
+          const rowEl = cellEl?.closest?.('.grid-row');
+          const rAttr = rowEl?.getAttribute('aria-rowindex');
+          rowIndex = rAttr ? (Number(rAttr) - 1) : -1;
+          field = cellEl?.dataset?.field || null;
+        }
+        // Fallback: derive from logicalFocus when the DOM cell is not directly focused
+        if ((!cellEl || !field || rowIndex < 0) && this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.rowIndex) && Number.isFinite(this.state.logicalFocus.colIndex)) {
+          rowIndex = this.state.logicalFocus.rowIndex;
+          const selectionCol = this.#shouldRenderSelectionColumn();
+          const caretCol = this.#shouldRenderDetailCaretColumn();
+          const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
+          const dataColIndex = this.state.logicalFocus.colIndex - base;
+          const cols = this.#getOrderedColumns?.() || [];
+          const column = cols[dataColIndex];
+          field = column?.field || null;
+        }
         if (!field || rowIndex < 0) return;
         const column = (this.configManager.getColumns?.() || []).find(c => c.field === field);
         if (!this.#isCellEditable?.(column)) return;
