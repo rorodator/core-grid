@@ -176,6 +176,18 @@ export const baseStyles = `
   display: none;
 }
 
+.grid-header-scroll::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--core-grid-dead-right, 0px);
+  height: 100%;
+  pointer-events: none;
+  background: var(--core-grid-header-bg);
+  z-index: 2;
+}
+
 .grid-header-center {
   display: inline-flex;
   width: max-content;
@@ -639,6 +651,18 @@ export const baseStyles = `
   height: 100%;
   overflow: auto;
   position: relative;
+}
+
+.grid-scroll::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--core-grid-dead-right, 0px);
+  height: 100%;
+  pointer-events: none;
+  background: var(--core-grid-header-bg);
+  z-index: 1;
 }
 
 .grid-rows {

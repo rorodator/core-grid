@@ -136,6 +136,7 @@ export class CoreGridElement extends HTMLElement {
       this.#applyPinnedOffsets();
       this.#paintRows();
       this.#syncVerticalScrollbarGap();
+      this.#updateDeadZoneOverlay();
     };
 
     this.#cacheElements();
@@ -1252,6 +1253,31 @@ export class CoreGridElement extends HTMLElement {
     const user = (this.state.userScrollUntil || 0) > now;
     const nav = (this.state.lastNavUntil || 0) > now;
     return user && !nav;
+  }
+  /**
+   * Updates the right-side dead-zone overlay widths for header and body based on current container size.
+   * @private
+   */
+  #updateDeadZoneOverlay() {
+    const total = Number(this.state.lastTotalContentWidth) || 0;
+    const headerW = this.$?.headerScroll?.clientWidth || 0;
+    const bodyW = this.$?.scroll?.clientWidth || 0;
+    // Lire la largeur pinnée à gauche (définie dans #applyPinnedOffsets)
+    let pinnedLeft = 0;
+    try {
+      const cs = getComputedStyle(this.$?.root);
+      pinnedLeft = parseFloat((cs.getPropertyValue('--core-grid-pinned-left-width') || '0').replace('px','')) || 0;
+    } catch {}
+    // Largeur de contenu réellement rendue DANS la zone scroll (header/body): total - pinnedLeft
+    const insideScroll = Math.max(0, total - pinnedLeft);
+    const headerDead = Math.max(0, headerW - insideScroll);
+    const bodyDead = Math.max(0, bodyW - insideScroll);
+    if (this.$?.headerScroll) {
+      this.$.headerScroll.style.setProperty('--core-grid-dead-right', `${headerDead}px`);
+    }
+    if (this.$?.scroll) {
+      this.$.scroll.style.setProperty('--core-grid-dead-right', `${bodyDead}px`);
+    }
   }
 
   #markKeyboardNav() {
@@ -4171,19 +4197,7 @@ export class CoreGridElement extends HTMLElement {
       widths[SELECTION_FIELD] = selectionWidth;
       totalWidth += selectionWidth;
     }
-    const availableWidth = this.$?.scroll?.clientWidth || this.$?.root?.clientWidth || totalWidth;
-    if (flexibleFields.length && availableWidth > totalWidth) {
-      const extra = (availableWidth - totalWidth) / flexibleFields.length;
-      flexibleFields.forEach((field) => {
-        widths[field] += extra;
-      });
-      totalWidth = availableWidth;
-    } else if (availableWidth > totalWidth && nonPinnedFields.length) {
-      // Excel-like fallback: give all surplus to the last non-pinned column
-      const last = nonPinnedFields[nonPinnedFields.length - 1];
-      widths[last] = (widths[last] || 0) + (availableWidth - totalWidth);
-      totalWidth = availableWidth;
-    }
+    // Mode tassé: ne pas distribuer l'excédent, on conserve la somme réelle pour permettre l'overlay de droite
     return { widths, totalWidth };
   }
 
@@ -4196,6 +4210,9 @@ export class CoreGridElement extends HTMLElement {
     if (this.$.headerCenter) {
       this.$.headerCenter.style.minWidth = widthValue;
     }
+    // Store and update dead-zone overlays (right side)
+    this.state.lastTotalContentWidth = totalWidth || 0;
+    this.#updateDeadZoneOverlay();
   }
 
   #setFlexibleWidth(element) {
@@ -5841,7 +5858,9 @@ export class CoreGridElement extends HTMLElement {
   #handleResizeMove(event) {
     if (!this.resizing) return;
     const delta = event.clientX - this.resizing.startX;
-    const width = Math.max(60, this.resizing.startWidth + delta);
+    // Enforce a minimum width that guarantees header label + icons remain visible
+    const headerMin = this.#computeHeaderMinWidth(this.resizing.column.field);
+    const width = Math.max(headerMin, Math.max(60, this.resizing.startWidth + delta));
     this.resizing.column.width = width;
     this.#renderHeader();
     this.#applyPinnedOffsets();
@@ -5881,6 +5900,65 @@ export class CoreGridElement extends HTMLElement {
       event.stopPropagation();
       this.#autoFitColumn(column.field);
     });
+  }
+
+  /**
+   * Computes the minimal width required to fully display the header label and affordances.
+   * This mirrors the auto-fit header accounting (label + icons + paddings + resize handle).
+   * @param {string} field
+   * @returns {number} minimum width in pixels
+   * @private
+   */
+  #computeHeaderMinWidth(field) {
+    try {
+      const cell = this.$?.header?.querySelector?.(`.grid-header-cell[data-field="${field}"]`);
+      if (!cell) {
+        // fallback: label only + generic paddings + handle
+        const font = getComputedStyle(this.$.root).font;
+        const measure = document.createElement('span');
+        measure.style.position = 'absolute';
+        measure.style.visibility = 'hidden';
+        measure.style.whiteSpace = 'nowrap';
+        measure.style.left = '-10000px';
+        measure.style.top = '0';
+        measure.style.font = font;
+        measure.textContent = String(field || '');
+        document.body.appendChild(measure);
+        const w = measure.offsetWidth;
+        measure.remove();
+        return Math.ceil(w + 16 + 16 + 5);
+      }
+      const cs = getComputedStyle(cell);
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      const padR = parseFloat(cs.paddingRight) || 0;
+      const handle = cell.querySelector('.resize-handle');
+      const handleW = handle ? (handle.getBoundingClientRect().width || 5) : 5;
+      const afford = cell.querySelector('.column-affordances');
+      const affordW = afford ? (afford.getBoundingClientRect().width || 0) : 0;
+      // Prefer direct measurement of the label element if present
+      const labelEl = cell.querySelector('.label');
+      let labelW = 0;
+      if (labelEl && labelEl.getBoundingClientRect) {
+        labelW = labelEl.getBoundingClientRect().width || 0;
+      } else {
+        const font = getComputedStyle(this.$.root).font;
+        const meas = document.createElement('span');
+        meas.style.position = 'absolute';
+        meas.style.visibility = 'hidden';
+        meas.style.whiteSpace = 'nowrap';
+        meas.style.left = '-10000px';
+        meas.style.top = '0';
+        meas.style.font = font;
+        const col = (this.configManager.getColumns() || []).find((c) => c.field === field) || {};
+        meas.textContent = String(col.headerName || field || '');
+        document.body.appendChild(meas);
+        labelW = meas.offsetWidth || 0;
+        meas.remove();
+      }
+      return Math.ceil(labelW + affordW + padL + padR + handleW);
+    } catch {
+      return 60;
+    }
   }
 
   #bindColumnDrag(cell) {
