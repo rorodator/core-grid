@@ -3717,7 +3717,9 @@ export class CoreGridElement extends HTMLElement {
       if (column.pinned === 'left') {
         this.$.headerLeft.appendChild(cell);
       } else if (column.pinned === 'right') {
-        this.$.headerRight.appendChild(cell);
+        // Unify with body behavior: render pinned-right inside the scroll container,
+        // and rely on sticky right offsets like data cells.
+        this.$.headerCenter.appendChild(cell);
       } else {
         this.$.headerCenter.appendChild(cell);
       }
@@ -4054,30 +4056,13 @@ export class CoreGridElement extends HTMLElement {
     });
     const rightCells = headerCells.filter((cell) => cell.dataset.pinned === 'right').reverse();
     let rightOffset = 0;
-    // Compute real center content width (ignore min-width: 100% by using cell rects)
-    const scrollRect = this.$?.headerScroll?.getBoundingClientRect?.() || { left: 0 };
-    const centerCellsForGap = headerCells.filter((cell) => !cell.dataset.pinned);
-    let centerRight = scrollRect.left;
-    centerCellsForGap.forEach((cell) => {
-      const r = cell.getBoundingClientRect();
-      if (Number.isFinite(r.right)) centerRight = Math.max(centerRight, r.right);
-    });
-    const containerW = this.$?.headerScroll?.clientWidth || 0;
-    const centerContentW = Math.max(0, centerRight - scrollRect.left);
-    // Width of header-right group (sum of its cells)
-    const totalRightWidth = this.$?.headerRight
-      ? Array.from(this.$.headerRight.querySelectorAll('.grid-header-cell'))
-          .reduce((acc, el) => acc + el.getBoundingClientRect().width, 0)
-      : 0;
-    // Reserve space for the pinned-right group width to avoid over-shifting when pinned-left exists
-    const dead = Math.max(0, containerW - centerContentW - totalRightWidth);
-    // (reverted) gap not applied globally; we keep per-cell sticky offsets only
+    // Unify with body: per-cell sticky offsets from the right without dead-gap logic
     rightCells.forEach((cell) => {
       const width = cell.getBoundingClientRect().width;
       if (cell.dataset.field) {
         this.state.pinnedOffsets.right[cell.dataset.field] = rightOffset;
       }
-      // Sticky offset per cell (baseline that worked for pinned-right)
+      // Sticky offset per cell (same principle as body)
       cell.style.right = `${rightOffset}px`;
       cell.style.left = '';
       rightOffset += width;

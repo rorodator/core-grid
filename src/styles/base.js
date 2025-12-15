@@ -179,7 +179,6 @@ export const baseStyles = `
 .grid-header-center {
   display: inline-flex;
   width: max-content;
-  min-width: 100%;
 }
 
 /* Rectangle selection (simple overlay) */
