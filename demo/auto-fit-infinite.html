@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>MyGRID – Auto‑fit & Infinite Scroll</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #f4f6fb;
+        color: #0d1117;
+        font-family: 'Inter', system-ui, sans-serif;
+      }
+      h1 { font-weight: 600; margin: 0 0 12px; }
+      p  { margin: 0 0 16px; color: #5f6b7c; }
+      .grid-wrapper {
+        border: 1px solid #cfd8e3;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #ffffff;
+        padding: 6px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+        height: 70vh; /* montre bien la virtualisation + infinite scroll */
+        max-width: 1200px;
+      }
+      core-grid { display: block; width: 100%; height: 100%; }
+      .tips {
+        margin-top: 10px;
+        font-size: 13px;
+        color: #0f172a;
+        background: #eaf2ff;
+        border: 1px solid #cfe0ff;
+        padding: 10px 12px;
+        border-radius: 8px;
+        max-width: 1200px;
+      }
+      .tips code { background: #fff; padding: 2px 6px; border-radius: 6px; border: 1px solid #e5e7eb; }
+    </style>
+  </head>
+  <body>
+    <h1>Auto‑fit & Infinite Scroll</h1>
+    <p>Double‑cliquez sur la poignée de redimension des colonnes pour auto‑fit. Scrollez pour charger plus (infinite scroll).</p>
+    <div class="grid-wrapper">
+      <core-grid id="grid"></core-grid>
+    </div>
+    <div class="tips">
+      <div>• Auto‑fit: double‑clic sur la poignée à droite de l’entête ⇒ largeur adaptée.</div>
+      <div>• Infinite scroll: la grille émet <code>data-request &#123; offset, limit &#125;</code>; cette page appelle <code>appendRows()</code> après un faux délai réseau.</div>
+    </div>
+    <script type="module" src="../dist/core-grid.js"></script>
+    <script type="module" src="./auto-fit-infinite.js"></script>
+  </body>
+ </html>
+
+

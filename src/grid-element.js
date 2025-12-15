@@ -4054,11 +4054,30 @@ export class CoreGridElement extends HTMLElement {
     });
     const rightCells = headerCells.filter((cell) => cell.dataset.pinned === 'right').reverse();
     let rightOffset = 0;
+    // Compute real center content width (ignore min-width: 100% by using cell rects)
+    const scrollRect = this.$?.headerScroll?.getBoundingClientRect?.() || { left: 0 };
+    const centerCellsForGap = headerCells.filter((cell) => !cell.dataset.pinned);
+    let centerRight = scrollRect.left;
+    centerCellsForGap.forEach((cell) => {
+      const r = cell.getBoundingClientRect();
+      if (Number.isFinite(r.right)) centerRight = Math.max(centerRight, r.right);
+    });
+    const containerW = this.$?.headerScroll?.clientWidth || 0;
+    const centerContentW = Math.max(0, centerRight - scrollRect.left);
+    // Width of header-right group (sum of its cells)
+    const totalRightWidth = this.$?.headerRight
+      ? Array.from(this.$.headerRight.querySelectorAll('.grid-header-cell'))
+          .reduce((acc, el) => acc + el.getBoundingClientRect().width, 0)
+      : 0;
+    // Reserve space for the pinned-right group width to avoid over-shifting when pinned-left exists
+    const dead = Math.max(0, containerW - centerContentW - totalRightWidth);
+    // (reverted) gap not applied globally; we keep per-cell sticky offsets only
     rightCells.forEach((cell) => {
       const width = cell.getBoundingClientRect().width;
       if (cell.dataset.field) {
         this.state.pinnedOffsets.right[cell.dataset.field] = rightOffset;
       }
+      // Sticky offset per cell (baseline that worked for pinned-right)
       cell.style.right = `${rightOffset}px`;
       cell.style.left = '';
       rightOffset += width;
@@ -4072,7 +4091,10 @@ export class CoreGridElement extends HTMLElement {
       this.$.root.style.setProperty('--core-grid-pinned-left-width', `${leftOffset}px`);
       this.$.root.style.setProperty('--core-grid-pinned-right-width', `${rightOffset}px`);
     }
+    // No dead-zone overlay update (reverted to clean state)
   }
+
+  #updateHeaderDeadZone() {}
 
   #captureColumnWidths() {
     if (!this.$?.header) return;
@@ -4112,12 +4134,14 @@ export class CoreGridElement extends HTMLElement {
     }
     const widths = {};
     const flexibleFields = [];
+    const nonPinnedFields = [];
     const defaultWidth = this.configManager.get().defaultColumnWidth || 160;
     let totalWidth = 0;
     columns.forEach((column) => {
       if (column.width) {
         widths[column.field] = column.width;
         totalWidth += column.width;
+        if (!column.pinned) nonPinnedFields.push(column.field);
         return;
       }
       const baseWidth = column.minWidth || defaultWidth;
@@ -4125,6 +4149,7 @@ export class CoreGridElement extends HTMLElement {
       totalWidth += baseWidth;
       if (!column.pinned) {
         flexibleFields.push(column.field);
+        nonPinnedFields.push(column.field);
       }
     });
     if (this.#shouldRenderSelectionColumn()) {
@@ -4138,6 +4163,11 @@ export class CoreGridElement extends HTMLElement {
       flexibleFields.forEach((field) => {
         widths[field] += extra;
       });
+      totalWidth = availableWidth;
+    } else if (availableWidth > totalWidth && nonPinnedFields.length) {
+      // Excel-like fallback: give all surplus to the last non-pinned column
+      const last = nonPinnedFields[nonPinnedFields.length - 1];
+      widths[last] = (widths[last] || 0) + (availableWidth - totalWidth);
       totalWidth = availableWidth;
     }
     return { widths, totalWidth };
@@ -5818,6 +5848,13 @@ export class CoreGridElement extends HTMLElement {
   #bindResizeHandle(cell, column) {
     const handle = cell.querySelector('.resize-handle');
     handle.addEventListener('mousedown', (event) => {
+      // Detect double-click early on mousedown to trigger auto-fit reliably
+      if (event.detail && event.detail >= 2) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.#autoFitColumn(column.field);
+        return;
+      }
       event.stopPropagation();
       this.columnDragLocked = true;
       this.resizing = { column, startX: event.clientX, startWidth: column.width || cell.offsetWidth };

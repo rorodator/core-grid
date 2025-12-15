@@ -209,9 +209,7 @@ export const baseStyles = `
   box-shadow: 0 0 0 2px #fff;
 }
 
-.grid-root[data-auto-resize="true"] .grid-header-center {
-  width: 100%;
-}
+/* When auto-resize is enabled, we let header center follow content width (no forced 100%) */
 
 .grid-header-cell {
   flex: 1;
@@ -245,7 +243,7 @@ export const baseStyles = `
   position: absolute;
   right: 0;
   top: 0;
-  width: 4px;
+  width: 5px;
   height: 100%;
   cursor: col-resize;
 }
@@ -870,6 +868,11 @@ export const baseStyles = `
   background: var(--core-grid-header-bg);
   z-index: 6;
 }
+/* Header right group: do not make the group sticky; cells handle sticky offsets */
+.grid-header-right { display: inline-flex; }
+/* Header dead zone (customizable) */
+/* Header dead zone overlay disabled (reverted) */
+.grid-header-scroll .header-dead-zone { display: none !important; }
 
 .grid-row .pinned-left,
 .grid-row .pinned-right {
@@ -919,10 +922,8 @@ export const baseStyles = `
   outline-offset: -1px;
 }
 
-.grid-row .pinned-right,
-.grid-header .pinned-right {
-  right: 0;
-}
+.grid-row .pinned-right { right: 0; }
+.grid-header .pinned-right { right: 0; }
 
 .grid-row .pin-right-boundary,
 .grid-header .pin-right-boundary {
