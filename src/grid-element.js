@@ -3213,6 +3213,7 @@ export class CoreGridElement extends HTMLElement {
     const columns = this.configManager.getColumns() || [];
     const column = columns.find((c) => c.field === field);
     if (!column) return;
+    // Create a text measurement host (uses grid font)
     const measureHost = document.createElement('div');
     measureHost.style.position = 'absolute';
     measureHost.style.visibility = 'hidden';
@@ -3223,23 +3224,51 @@ export class CoreGridElement extends HTMLElement {
     this.shadowRoot.appendChild(measureHost);
     const span = document.createElement('span');
     measureHost.appendChild(span);
-    const sampleStrings = [];
-    // Header label
-    sampleStrings.push(String(column.headerName || column.field));
-    // Sample visible rows
+
+    // 1) Mesure du contenu (échantillon de lignes visibles)
+    let contentMax = 0;
     const rows = this.#getDisplayRows().filter((r) => !r.__group && !r.__detail);
     for (let i = 0; i < Math.min(rows.length, 50); i += 1) {
-      sampleStrings.push(String(rows[i]?.[field] ?? ''));
-    }
-    let max = 0;
-    sampleStrings.forEach((s) => {
+      const s = String(rows[i]?.[field] ?? '');
       span.textContent = s;
-      max = Math.max(max, span.offsetWidth);
-    });
+      contentMax = Math.max(contentMax, span.offsetWidth);
+    }
+    const contentPadding = 16 + 16; // approximation padding body L/R
+    const contentNeeded = Math.ceil(contentMax + contentPadding);
+
+    // 2) Mesure du header (libellé + icônes + paddings + poignée de resize)
+    let headerNeeded = 0;
+    try {
+      const cell = this.$?.header?.querySelector?.(`.grid-header-cell[data-field="${field}"]`);
+      if (cell) {
+        const cs = getComputedStyle(cell);
+        const padL = parseFloat(cs.paddingLeft) || 0;
+        const padR = parseFloat(cs.paddingRight) || 0;
+        const handle = cell.querySelector('.resize-handle');
+        const handleW = handle ? (handle.getBoundingClientRect().width || 5) : 5;
+        const afford = cell.querySelector('.column-affordances');
+        const affordW = afford ? (afford.getBoundingClientRect().width || 0) : 0;
+        // libellé exact
+        span.textContent = String(column.headerName || column.field);
+        const labelW = span.offsetWidth || 0;
+        headerNeeded = Math.ceil(labelW + affordW + padL + padR + handleW);
+      } else {
+        // fallback: mesure du seul libellé si la cellule n'est pas disponible
+        span.textContent = String(column.headerName || column.field);
+        headerNeeded = Math.ceil(span.offsetWidth + 16 + 16 + 5);
+      }
+    } catch {
+      // fallback robuste
+      span.textContent = String(column.headerName || column.field);
+      headerNeeded = Math.ceil(span.offsetWidth + 16 + 16 + 5);
+    }
+
     measureHost.remove();
-    // Add padding and a small buffer
-    const padding = 16 + 16; // left/right paddings approximation
-    const width = Math.max(60, Math.min(600, Math.ceil(max + padding)));
+
+    // 3) Décision finale (clampée)
+    const minClamp = 60;
+    const maxClamp = 600;
+    const width = Math.max(minClamp, Math.min(maxClamp, Math.max(contentNeeded, headerNeeded)));
     const next = columns.map((c) => (c.field === field ? { ...c, width } : c));
     this.updateConfig({ columns: next });
   }
