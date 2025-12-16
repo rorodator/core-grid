@@ -200,6 +200,7 @@ export const baseStyles = `
   background: color-mix(in oklab, var(--core-grid-accent) 18%, transparent);
   pointer-events: none;
   z-index: 22;
+  overflow: visible;
 }
 
 /* During rectangle drag, prevent native text selection */
@@ -218,6 +219,8 @@ export const baseStyles = `
   border-radius: 2px;
   pointer-events: auto;
   box-shadow: 0 0 0 2px #fff;
+  z-index: 999;
+  display: block;
 }
 
 /* When auto-resize is enabled, we let header center follow content width (no forced 100%) */

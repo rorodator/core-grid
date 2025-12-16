@@ -100,6 +100,8 @@ export class CoreGridElement extends HTMLElement {
       rangeStartY: 0,
       rangeAnchor: null, // { r,c }
       rangeOverlayEl: null,
+      rangeHandleTL: null,
+      rangeHandleBR: null,
       // fill handle drag state
       fillSelecting: false,
       fillCorner: null, // 'tl' | 'br'
@@ -991,7 +993,7 @@ export class CoreGridElement extends HTMLElement {
       ? this.state.fillTargetRect
       : this.state.selectionRect;
     const popovers = this.$?.popovers || this.shadowRoot.querySelector('.grid-popovers');
-    if (!rect || !popovers) { this.#clearSelectionOverlay(); return; }
+    if (!rect || !popovers) { this.#hideSelectionOverlay(); return; }
     const rowsRoot = this.$?.virtual || this.shadowRoot.querySelector('.grid-rows');
     const sc = this.$?.scroll;
     const rootEl = this.$?.root || this.shadowRoot.querySelector('.grid-root');
@@ -1003,20 +1005,51 @@ export class CoreGridElement extends HTMLElement {
     const rmax = Math.max(rect.r1, rect.r2);
     const cmin = Math.min(rect.c1, rect.c2);
     const cmax = Math.max(rect.c1, rect.c2);
-    const aRow = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${rmin + 1}"]`);
-    const bRow = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${rmax + 1}"]`);
-    if (!aRow || !bRow) return;
-    const a = aRow.querySelector?.(`[data-colindex="${base + cmin}"]`);
-    const b = bRow.querySelector?.(`[data-colindex="${base + cmax}"]`);
-    if (!(a && b)) return;
+    // Anchor rows: pick first and last VISIBLE rows within [rmin..rmax]
+    let aRow = null;
+    for (let r = rmin; r <= rmax; r += 1) {
+      const el = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${r + 1}"]`);
+      if (el) { aRow = el; break; }
+    }
+    let bRow = null;
+    for (let r = rmax; r >= rmin; r -= 1) {
+      const el = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${r + 1}"]`);
+      if (el) { bRow = el; break; }
+    }
+    if (!aRow || !bRow) { this.#hideSelectionOverlay(); return; }
+    const aRowIndex = Number(aRow.getAttribute('aria-rowindex')) - 1;
+    const bRowIndex = Number(bRow.getAttribute('aria-rowindex')) - 1;
+    // Anchor cells: pick first visible cell in row for left, last visible for right
+    let a = null;
+    for (let c = cmin; c <= cmax; c += 1) {
+      const el = aRow.querySelector?.(`[data-colindex="${base + c}"]`);
+      if (el) { a = el; break; }
+    }
+    let b = null;
+    for (let c = cmax; c >= cmin; c -= 1) {
+      const el = bRow.querySelector?.(`[data-colindex="${base + c}"]`);
+      if (el) { b = el; break; }
+    }
+    if (!(a && b)) { this.#hideSelectionOverlay(); return; }
     const rootRect = rootEl.getBoundingClientRect();
     const ra = a.getBoundingClientRect();
     const rb = b.getBoundingClientRect();
-    // Position overlay relative to grid root (no manual scroll offsets)
-    const left = Math.min(ra.left, rb.left) - rootRect.left;
-    const top = Math.min(ra.top, rb.top) - rootRect.top;
-    const right = Math.max(ra.right, rb.right) - rootRect.left;
-    const bottom = Math.max(ra.bottom, rb.bottom) - rootRect.top;
+    // Position overlay relative to grid root
+    let left = Math.min(ra.left, rb.left) - rootRect.left;
+    let top = Math.min(ra.top, rb.top) - rootRect.top;
+    let right = Math.max(ra.right, rb.right) - rootRect.left;
+    let bottom = Math.max(ra.bottom, rb.bottom) - rootRect.top;
+    // Clamp vertically within the scroll viewport so it never covers the header
+    const scrollRect = sc.getBoundingClientRect();
+    const clipTop = scrollRect.top - rootRect.top;
+    const clipBottom = scrollRect.bottom - rootRect.top;
+    // Determine logical extension beyond viewport by indices (robust to pixel rounding)
+    const extendsUp = aRowIndex > rmin;
+    const extendsDown = bRowIndex < rmax;
+    top = Math.max(top, clipTop);
+    bottom = Math.min(bottom, clipBottom);
+    // If completely out of view after clamping, hide
+    if (bottom <= top || right <= left) { this.#hideSelectionOverlay(); return; }
     let ov = this.state.rangeOverlayEl;
     if (!ov) {
       ov = document.createElement('div');
@@ -1028,29 +1061,78 @@ export class CoreGridElement extends HTMLElement {
     ov.style.top = `${top}px`;
     ov.style.width = `${Math.max(0, right - left)}px`;
     ov.style.height = `${Math.max(0, bottom - top)}px`;
-    // Ensure fill handles exist and are positioned at TL and BR corners
-    let tl = ov.querySelector('.range-handle[data-corner="tl"]');
-    let br = ov.querySelector('.range-handle[data-corner="br"]');
-    if (!tl) {
-      tl = document.createElement('div');
-      tl.className = 'range-handle';
-      tl.dataset.corner = 'tl';
-      // Avoid native drag text
-      tl.setAttribute('draggable', 'false');
-      tl.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'tl'), { capture: true });
-      ov.appendChild(tl);
+    // Ensure handles can render slightly outside the box (for -4px/+4px offsets)
+    ov.style.overflow = 'visible';
+    // Hide top/bottom borders when the selection extends beyond the viewport
+    ov.style.borderTopWidth = extendsUp ? '0px' : '';
+    ov.style.borderBottomWidth = extendsDown ? '0px' : '';
+    // Separate handles managed at popovers root (absolute to root)
+    const pop = this.$?.popovers || this.shadowRoot.querySelector('.grid-popovers');
+    if (pop) {
+      if (!this.state.rangeHandleTL) {
+        const h = document.createElement('div');
+        h.className = 'range-handle';
+        h.dataset.corner = 'tl';
+        h.setAttribute('draggable', 'false');
+        h.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'tl'), { capture: true });
+        pop.appendChild(h);
+        this.state.rangeHandleTL = h;
+      }
+      if (!this.state.rangeHandleBR) {
+        const h = document.createElement('div');
+        h.className = 'range-handle';
+        h.dataset.corner = 'br';
+        h.setAttribute('draggable', 'false');
+        h.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'br'), { capture: true });
+        pop.appendChild(h);
+        this.state.rangeHandleBR = h;
+      }
+      const htl = this.state.rangeHandleTL;
+      const hbr = this.state.rangeHandleBR;
+      const applyBase = (el) => {
+        el.style.position = 'absolute';
+        el.style.width = '8px';
+        el.style.height = '8px';
+        el.style.background = 'var(--core-grid-accent)';
+        el.style.boxShadow = '0 0 0 2px #fff';
+        el.style.borderRadius = '2px';
+        el.style.pointerEvents = 'auto';
+        el.style.zIndex = '999';
+        el.style.display = 'block';
+      };
+      applyBase(htl); applyBase(hbr);
+      // Absolute corner positions (affordance offset)
+      const tlLeft = left - 4;
+      const tlTop  = top  - 4;
+      const brLeft = right - 4;
+      const brTop  = bottom - 4;
+      htl.style.left = `${tlLeft}px`;
+      htl.style.top  = `${tlTop}px`;
+      hbr.style.left = `${brLeft}px`;
+      hbr.style.top  = `${brTop}px`;
+      // Visibility per spec (mise à jour):
+      // - TL cachée si la ligne top sort par le haut (extendsUp)
+      // - BR cachée si la ligne bottom sort par le bas (extendsDown)
+      // - Contrôle horizontal conservé (zones pinnées)
+      let clipLeft = scrollRect.left - rootRect.left;
+      let clipRight = scrollRect.right - rootRect.left;
+      try {
+        const cs = getComputedStyle(this.$?.root);
+        const pinL = parseFloat((cs.getPropertyValue('--core-grid-pinned-left-width') || '0').replace('px','')) || 0;
+        const pinR = parseFloat((cs.getPropertyValue('--core-grid-pinned-right-width') || '0').replace('px','')) || 0;
+        clipLeft += pinL;
+        clipRight -= pinR;
+      } catch {}
+      const eps = 0.5;
+      const tlHorizOk = left >= (clipLeft - eps) && left <= (clipRight + eps);
+      const brHorizOk = right >= (clipLeft - eps) && right <= (clipRight + eps);
+      // TL visible tant que son bord haut n’est pas collé au viewport haut
+      // BR visible tant que son bord bas n’est pas collé au viewport bas
+      const tlVisible = (top > (clipTop + eps)) && tlHorizOk;
+      const brVisible = (bottom < (clipBottom - eps)) && brHorizOk;
+      htl.style.display = tlVisible ? 'block' : 'none';
+      hbr.style.display = brVisible ? 'block' : 'none';
     }
-    if (!br) {
-      br = document.createElement('div');
-      br.className = 'range-handle';
-      br.dataset.corner = 'br';
-      br.setAttribute('draggable', 'false');
-      br.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'br'), { capture: true });
-      ov.appendChild(br);
-    }
-    // Position handles relative to overlay box
-    Object.assign(tl.style, { left: '-4px', top: '-4px' });
-    Object.assign(br.style, { right: '-4px', bottom: '-4px' });
   }
 
   /**
@@ -1069,6 +1151,22 @@ export class CoreGridElement extends HTMLElement {
     this.state.fillTargetRect = null;
     try { this.$?.root?.classList?.remove('dragging'); } catch {}
     if (this.state.rangeOverlayEl) { this.state.rangeOverlayEl.remove(); this.state.rangeOverlayEl = null; }
+    if (this.state.rangeHandleTL) { this.state.rangeHandleTL.remove(); this.state.rangeHandleTL = null; }
+    if (this.state.rangeHandleBR) { this.state.rangeHandleBR.remove(); this.state.rangeHandleBR = null; }
+  }
+
+  /**
+   * Removes the visual overlay only (keeps logical selection),
+   * used when selection goes out of the virtualized viewport.
+   * @private
+   */
+  #hideSelectionOverlay() {
+    if (this.state.rangeOverlayEl) {
+      this.state.rangeOverlayEl.remove();
+      this.state.rangeOverlayEl = null;
+    }
+    if (this.state.rangeHandleTL) { this.state.rangeHandleTL.remove(); this.state.rangeHandleTL = null; }
+    if (this.state.rangeHandleBR) { this.state.rangeHandleBR.remove(); this.state.rangeHandleBR = null; }
   }
 
   /**
