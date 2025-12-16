@@ -656,13 +656,13 @@ export const baseStyles = `
   position: relative;
 }
 
-.grid-scroll::after {
+.grid-body::after {
   content: "";
   position: absolute;
   top: 0;
   right: 0;
   width: var(--core-grid-dead-right, 0px);
-  height: 100%;
+  bottom: 0; /* couvre toute la hauteur du body, indépendamment du scroll interne */
   pointer-events: none;
   background: var(--core-grid-header-bg);
   z-index: 1;

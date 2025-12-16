@@ -1373,8 +1373,8 @@ export class CoreGridElement extends HTMLElement {
     if (this.$?.headerScroll) {
       this.$.headerScroll.style.setProperty('--core-grid-dead-right', `${headerDead}px`);
     }
-    if (this.$?.scroll) {
-      this.$.scroll.style.setProperty('--core-grid-dead-right', `${bodyDead}px`);
+    if (this.$?.body) {
+      this.$.body.style.setProperty('--core-grid-dead-right', `${bodyDead}px`);
     }
   }
 
