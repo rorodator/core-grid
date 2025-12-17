@@ -38,4 +38,39 @@
  * @property {boolean} [includeTotals]
  */
 
+/**
+ * @typedef {Object} ColumnPinChangeEventPayload
+ * @property {string} field
+ * @property {'left'|'right'|null} pinned
+ */
+
+/**
+ * @typedef {Object} ColumnsModelChangeEventPayload
+ * @property {Array<ColumnDef>} columns
+ */
+
+/**
+ * @typedef {Object} GroupingChangeEventPayload
+ * @property {Array<string>} columns
+ * @property {boolean} enabled
+ */
+
+/**
+ * @typedef {Object} PageRequestEventPayload
+ * @property {number} page
+ * @property {number} pageSize
+ */
+
+/**
+ * @typedef {Object} PageSizeRequestEventPayload
+ * @property {number} pageSize
+ */
+
+/**
+ * @typedef {Object} GridLogEventPayload
+ * @property {'error'|'warn'|'info'|'debug'} level
+ * @property {string} message
+ * @property {object} [meta]
+ */
+
 

@@ -1,3 +1,7 @@
+/**
+ * Base CSS tokens and component styles injected in <core-grid> shadow root.
+ * Theme tokens are defined as CSS custom properties; see README for available tokens.
+ */
 export const baseStyles = `
 :host {
   --core-grid-font-family: 'Inter', system-ui, sans-serif;
@@ -185,7 +189,7 @@ export const baseStyles = `
   height: 100%;
   pointer-events: none;
   background: var(--core-grid-header-bg);
-  z-index: 2;
+  z-index: 0; /* derrière les cellules d'entête */
 }
 
 .grid-header-center {
@@ -654,6 +658,7 @@ export const baseStyles = `
   height: 100%;
   overflow: auto;
   position: relative;
+  z-index: 1; /* au-dessus de l’overlay de .grid-body::after */
 }
 
 .grid-body::after {
@@ -665,7 +670,7 @@ export const baseStyles = `
   bottom: 0; /* couvre toute la hauteur du body, indépendamment du scroll interne */
   pointer-events: none;
   background: var(--core-grid-header-bg);
-  z-index: 1;
+  z-index: 0; /* derrière le contenu */
 }
 
 .grid-rows {

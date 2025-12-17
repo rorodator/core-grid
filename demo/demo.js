@@ -150,18 +150,20 @@ const baseColumns = [
   }
 ];
 
-grid.setConfig({
-  columns: baseColumns,
-  data: localData,
-  pagination: { page: 1, pageSize: 50, totalRows: localData.length },
-  selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
-  locale: 'fr',
-  columnAutoResize: false,
-  filterTrigger: 'blur',
-  columnPinning: { enabled: true, allowedPositions: 'both', defaultPosition: 'left' },
-  toolbar: { visible: true },
-  diagnostics: { visible: false },
-  theme: {}
+customElements.whenDefined('core-grid').then(() => {
+  grid.setConfig({
+    columns: baseColumns,
+    data: localData,
+    pagination: { page: 1, pageSize: 50, totalRows: localData.length },
+    selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
+    locale: 'fr',
+    columnAutoResize: false,
+    filterTrigger: 'blur',
+    columnPinning: { enabled: true, allowedPositions: 'both', defaultPosition: 'left' },
+    toolbar: { visible: true },
+    diagnostics: { visible: false },
+    theme: {}
+  });
 });
 
 configEditor.value = JSON.stringify({
@@ -525,6 +527,8 @@ themeSelect.addEventListener('change', (event) => {
   grid.setThemePreset(value === 'light' ? 'light' : 'dark');
 });
 
-themeSelect.value = 'light';
-grid.setThemePreset('light');
+customElements.whenDefined('core-grid').then(() => {
+  themeSelect.value = 'light';
+  grid.setThemePreset('light');
+});
 

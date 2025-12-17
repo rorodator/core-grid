@@ -1,21 +1,59 @@
+/**
+ * Editor Registry and built-in editors.
+ * Provides registration and retrieval of cell editors by type,
+ * and exposes a set of default editors (text, select, checkbox, date).
+ *
+ * Contract of an editor renderer:
+ *   (ctx) => HTMLElement
+ * where ctx is:
+ *   {
+ *     value: any,                // initial cell value
+ *     params?: object,           // editor params from column.editorParams
+ *     commit: ({ value, navigate? }) => void, // call to commit value (and optionally navigate)
+ *     cancel: () => void,        // call to cancel editing
+ *     grid?: CoreGridElement     // optional reference to grid for advanced editors
+ *   }
+ */
 import { resolveCalendarI18n, openDatePopup, openDateTimePopup } from '../widgets/calendar-popup.js';
 import { maskByFormat, parseByFormat as parseByFmtUtil, formatByFormat as formatByFmtUtil, compareUtc as compareUtcUtil } from '../utils/date-format.js';
 
 export class EditorRegistry {
+  /**
+   * Creates a registry of editors.
+   */
   constructor() {
     this.editors = new Map();
     this.defaultType = 'text';
   }
+  /**
+   * Registers an editor renderer under a type.
+   * @param {string} type
+   * @param {(ctx: object) => HTMLElement} renderer
+   */
   register(type, renderer) {
     if (!type) throw new Error('Editor type is required');
     if (typeof renderer !== 'function') throw new Error('Editor renderer must be a function');
     this.editors.set(String(type), renderer);
   }
+  /**
+   * Retrieves an editor by type, or the default editor if not found.
+   * @param {string} type
+   * @returns {(ctx: object) => HTMLElement}
+   */
   get(type) {
     return this.editors.get(type) || this.editors.get(this.defaultType);
   }
 }
 
+/**
+ * Registers a set of default editors on a registry instance.
+ * Includes:
+ *  - text: generic text/number/integer input with optional validation/parse
+ *  - select: select element with provided options
+ *  - checkbox: boolean editor
+ *  - date: formatted date editor with calendar popup
+ * @param {EditorRegistry} registry
+ */
 export const registerDefaultEditors = (registry) => {
   // Text editor with constraints
   registry.register('text', ({ value, params = {}, commit, cancel }) => {
@@ -28,10 +66,12 @@ export const registerDefaultEditors = (registry) => {
     // prevent bubbling to row click
     input.addEventListener('mousedown', (e) => e.stopPropagation());
     input.addEventListener('click', (e) => e.stopPropagation());
+    // Robust number parsing (ignores surrounding spaces)
     const parseNumber = (v) => {
       const n = Number(String(v).trim());
       return Number.isFinite(n) ? n : NaN;
     };
+    // Validation chain: custom validator > numeric checks > mandatory
     const isValid = (v) => {
       const str = String(v ?? '').trim();
       if (str === '') {
@@ -69,6 +109,7 @@ export const registerDefaultEditors = (registry) => {
       commit({ value: toValue(raw), navigate: nav });
     };
     input.addEventListener('blur', () => tryCommit(undefined));
+    // Commit on outside click (avoid leaving editor "dangling")
     const onDocDownDateText = (ev) => {
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
       const pop = document.querySelector('.cg-date-popover');

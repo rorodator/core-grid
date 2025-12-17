@@ -1,6 +1,15 @@
 import { cloneValue } from '../utils/object.js';
 import { hasFilterValue } from '../utils/filter-utils.js';
 
+/**
+ * Compares two primitive values with a direction.
+ * - Nulls are pushed to the end for ascending order (and to the start for descending)
+ * - Numbers are compared numerically; everything else is string-compared
+ * @param {any} a
+ * @param {any} b
+ * @param {'asc'|'desc'} [dir='asc']
+ * @returns {number}
+ */
 const compareValues = (a, b, dir = 'asc') => {
   if (a === b) return 0;
   if (a === null || a === undefined) return dir === 'asc' ? 1 : -1;
@@ -14,10 +23,16 @@ const compareValues = (a, b, dir = 'asc') => {
 };
 
 /**
- * Controls the data view (filters, sorting, grouping, managed pagination).
- * Builds a group tree when `grouping.enabled === true`.
+ * DataController
+ * Controls the data "view" of the grid (filters, sorting, grouping, managed pagination).
+ * - Owns two datasets: originalRows (source) and viewRows (post-filter/sort)
+ * - Rebuilds view on demand and keeps pagination metadata coherent
+ * - Builds a group tree when `grouping.enabled === true`
  */
 export class DataController {
+  /**
+   * @param {{ configManager: any, logger?: import('../core/logger.js').GridLogger, operatorRegistry: import('../services/filter-registry.js').FilterOperatorRegistry }} deps
+   */
   constructor({ configManager, logger, operatorRegistry }) {
     this.configManager = configManager;
     this.logger = logger;
@@ -29,6 +44,13 @@ export class DataController {
     this.groupTree = null;
   }
 
+  /**
+   * Replaces the source rows and triggers a rebuild of the view.
+   * In managed pagination mode, updates pagination.totalRows to remain coherent.
+   * @param {Array<object>} rows
+   * @param {{ controlled?: boolean }} [options]
+   * @returns {Array<object>} view rows
+   */
   setRows(rows = [], { controlled = false } = {}) {
     this.originalRows = Array.isArray(rows) ? rows.slice() : [];
     const config = this.configManager.get();
@@ -45,14 +67,27 @@ export class DataController {
     return this.viewRows;
   }
 
+  /** Returns the current view rows (after filters/sort; not paginated). */
   getRows() {
     return this.viewRows;
   }
 
+  /**
+   * Returns a view row by index (after filters/sort; not paginated).
+   * @param {number} index
+   * @returns {object|undefined}
+   */
   getRow(index) {
     return this.viewRows[index];
   }
 
+  /**
+   * Updates a single cell value both in the view and the original arrays.
+   * When grouping is enabled, callers should rebuild view afterwards.
+   * @param {number} rowIndex - Index in the current view
+   * @param {string} field - Column field
+   * @param {any} value - New value
+   */
   updateCell(rowIndex, field, value) {
     const row = this.viewRows[rowIndex];
     if (!row) {
@@ -66,6 +101,10 @@ export class DataController {
     }
   }
 
+  /**
+   * Replaces the filter model; in managed mode, rebuilds the view.
+   * @param {object} model
+   */
   setFilterModel(model = {}) {
     this.filterModel = model;
     if (this.configManager.get().filterMode === 'managed') {
@@ -73,10 +112,15 @@ export class DataController {
     }
   }
 
+  /** Returns the current filter model. */
   getFilterModel() {
     return this.filterModel;
   }
 
+  /**
+   * Replaces the sort model; in managed mode, rebuilds the view.
+   * @param {Array<{ field: string, direction?: 'asc'|'desc' }>} model
+   */
   setSortModel(model = []) {
     this.sortModel = model;
     if (this.configManager.get().sortMode === 'managed') {
@@ -84,6 +128,13 @@ export class DataController {
     }
   }
 
+  /**
+   * Returns a slice of the view rows corresponding to a page (managed mode).
+   * If pagination mode is not managed, returns the whole view.
+   * @param {number} page - 1-based page index
+   * @param {number} pageSize
+   * @returns {Array<object>}
+   */
   getPage(page, pageSize) {
     if (this.configManager.get().paginationMode !== 'managed') {
       return this.viewRows;
@@ -93,10 +144,12 @@ export class DataController {
     return this.viewRows.slice(start, end);
   }
 
+  /** Returns the original (unfiltered) rows. */
   getAllRows() {
     return this.originalRows;
   }
 
+  /** Returns the current group tree (or null when grouping disabled). */
   getGroupTree() {
     return this.groupTree;
   }
@@ -129,6 +182,11 @@ export class DataController {
     return rows;
   }
 
+  /**
+   * Syncs pagination.totalRows and clamps the current page if needed.
+   * @param {number} totalRows
+   * @private
+   */
   #syncPaginationMeta(totalRows) {
     const config = this.configManager.get();
     if (config.paginationMode !== 'managed') return;
@@ -149,6 +207,12 @@ export class DataController {
     });
   }
 
+  /**
+   * Applies all active column filters to the provided rows.
+   * @param {Array<object>} rows
+   * @returns {Array<object>}
+   * @private
+   */
   #applyFilters(rows) {
     const entries = Object.entries(this.filterModel || {}).filter(([, filter]) => (
       filter && hasFilterValue(filter.value)
@@ -169,6 +233,12 @@ export class DataController {
     }));
   }
 
+  /**
+   * Applies a stable multi-criteria sort according to `sortModel`.
+   * @param {Array<object>} rows
+   * @returns {Array<object>}
+   * @private
+   */
   #applySort(rows) {
     if (!Array.isArray(this.sortModel) || !this.sortModel.length) {
       return rows;
@@ -187,6 +257,7 @@ export class DataController {
     });
   }
 
+  /** @private */
   #isGroupingEnabled() {
     const grouping = this.configManager.get().grouping || {};
     return grouping.enabled && Array.isArray(grouping.columns) && grouping.columns.length > 0;
@@ -311,6 +382,7 @@ export class DataController {
     return nodes;
   }
 
+  /** @private */
   #getGroupSortConfig(groupSort, level) {
     if (!groupSort) return { by: 'label', direction: 'asc' };
     // Array per level
@@ -329,6 +401,7 @@ export class DataController {
     return { by: 'label', direction: 'asc' };
   }
 
+  /** @private */
   #normalizeGroupSortEntry(entry) {
     if (!entry || typeof entry !== 'object') return { by: 'label', direction: 'asc' };
     const by = entry.by === 'value' || entry.by === 'count' || entry.by === 'aggregate' ? entry.by : 'label';
@@ -337,6 +410,7 @@ export class DataController {
     return { by, direction, field };
   }
 
+  /** @private */
   #parseGroupSortString(s) {
     const parts = String(s).split(':').map((x) => x.trim()).filter(Boolean);
     // value[:asc|desc]
@@ -474,6 +548,7 @@ export class DataController {
     }
   }
 
+  /** @private */
   #createGrandTotalNode(rows, grouping, aggregations, columns) {
     const firstColumn = columns[0];
     return {

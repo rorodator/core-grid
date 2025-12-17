@@ -1,3 +1,15 @@
+/**
+ * Creates an HTMLElement with optional className and convenience props.
+ * Supported props:
+ *  - text: textContent
+ *  - html: innerHTML
+ *  - standard DOM properties (id, type, value...) set directly when possible
+ *  - other keys are applied as attributes
+ * @param {string} tag
+ * @param {string} [className]
+ * @param {object} [props]
+ * @returns {HTMLElement}
+ */
 export const createElement = (tag, className, props = {}) => {
   const element = document.createElement(tag);
   if (className) {
