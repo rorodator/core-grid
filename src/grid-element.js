@@ -52,6 +52,48 @@ template.innerHTML = `
   </div>
 `;
 
+/**
+ * CoreGridElement
+ * Web Component <core-grid> providing a high-performance data grid with:
+ * - Virtualized rows, column pinning, auto-resize, infinite scroll
+ * - Grouping (managed/controlled), filters (renderers + operators), sorting
+ * - Selection (single/multi with rectangle overlay and fill handles)
+ * - Editing (managed/controlled), clipboard, export (CSV/XLSX)
+ * - Theming via CSS tokens and presets, diagnostics, toolbar
+ *
+ * Public API (selected):
+ * - setConfig(config): void
+ * - updateConfig(partial): void
+ * - setData(rows, { controlled? }): void
+ * - setColumns(columns): void
+ * - setLabels(labels): void
+ * - setLanguage(locale): void
+ * - enablePagination(): void
+ * - disablePagination(): void
+ * - pinColumn(field, position): void
+ * - unpinColumn(field): void
+ * - setTheme(tokens): void
+ * - setThemePreset('light'|'dark'|'condensed'): void
+ * - registerEditor(type, renderer): void
+ * - repaint(): void
+ * - selectAllRows(): void
+ * - clearSelection(): void
+ * - getSelectedKeys(): string[]
+ * - saveFilterPreset(name): void
+ * - loadFilterPreset(name): void
+ * - clearAllFilters(): void
+ *
+ * Custom events (emitted on the component):
+ * - column-pin-change { field: string, pinned: 'left'|'right'|null }
+ * - column-resize { columns: ColumnDef[] }
+ * - columns-model-change { columns: ColumnDef[] }
+ * - grouping-change { columns: string[], enabled: boolean }
+ * - group-filter-options-change { filterNormalize: string, filterBy: string[] }
+ * - selection-changed string[] (selected keys)
+ * - page-request { page, pageSize } (controlled)
+ * - page-size-request { pageSize } (controlled)
+ * - grid-log any (diagnostics hook)
+ */
 export class CoreGridElement extends HTMLElement {
   static get observedAttributes() {
     return ['data', 'columns'];
@@ -1542,6 +1584,10 @@ export class CoreGridElement extends HTMLElement {
     this.updateConfig({ columns });
   }
 
+  /**
+   * Merges i18n label overrides and re-renders texts/tooltips.
+   * @param {object} labels - Partial labels object (per README)
+   */
   setLabels(labels = {}) {
     this.configManager.updateLabels(labels);
     this.#render();
@@ -1561,11 +1607,19 @@ export class CoreGridElement extends HTMLElement {
       this.state.infiniteLoading = false;
     }
   }
+  /**
+   * Sets UI language (affects labels and some formatters).
+   * @param {'fr'|'en'|string} locale
+   */
   setLanguage(locale) {
     this.configManager.setLocale(locale);
     this.#render();
   }
 
+  /**
+   * Enables pagination (managed) and infers the page from current scroll position.
+   * Emits a re-render and resets the scroll position to align with the inferred page.
+   */
   enablePagination() {
     const pagination = this.configManager.get().pagination || {};
     const previous = this.state.previousPagination;
@@ -1606,6 +1660,9 @@ export class CoreGridElement extends HTMLElement {
     requestAnimationFrame(() => this.#resetScrollPosition());
   }
 
+  /**
+   * Disables pagination (shows all rows) and stores previous page/pageSize for later restore.
+   */
   disablePagination() {
     const pagination = this.configManager.get().pagination || {};
     if (pagination.enabled !== false) {
@@ -1667,12 +1724,19 @@ export class CoreGridElement extends HTMLElement {
     this.#applyTheme(this.configManager.get().theme || {});
     this.#render();
   }
-  /** Registers a custom cell editor. */
+  /**
+   * Registers a custom cell editor.
+   * @param {string} type - Editor type name
+   * @param {(ctx: object) => HTMLElement} renderer - Editor renderer factory
+   */
   registerEditor(type, renderer) {
     this.editorRegistry.register(type, renderer);
   }
 
-  /** Forces a repaint of visible rows. */
+  /**
+   * Forces a repaint of visible rows without changing the dataset or columns.
+   * Useful after container size changes or theme token updates applied externally.
+   */
   repaint() {
     this.#updateVirtualRange();
     this.#paintRows();
@@ -1684,13 +1748,17 @@ export class CoreGridElement extends HTMLElement {
   }
 
 
-/** Selects all visible rows (managed mode). */
+  /**
+   * Selects all visible rows (managed mode).
+   */
   selectAllRows() {
     const rows = this.dataController.getRows();
     this.selectionController.selectAll(rows);
   }
 
-/** Clears the selection. */
+  /**
+   * Clears the selection.
+   */
   clearSelection() {
     this.selectionController.clear();
   }

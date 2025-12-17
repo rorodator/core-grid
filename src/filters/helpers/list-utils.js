@@ -1,3 +1,8 @@
+/**
+ * Normalizes a list of options (string | {label,value}) to {label,value}[]
+ * @param {Array<string|{label?:string,value?:any}>} options
+ * @returns {{label:string,value:any}[]}
+ */
 export const normalizeOptions = (options = []) => {
   if (!Array.isArray(options)) return [];
   return options.map((option) => {
@@ -14,6 +19,12 @@ export const normalizeOptions = (options = []) => {
   });
 };
 
+/**
+ * Builds options from distinct field values in `rows`.
+ * @param {Array<object>} rows
+ * @param {string} field
+ * @returns {{label:string,value:any}[]}
+ */
 export const deriveOptionsFromRows = (rows = [], field) => {
   if (!field) return [];
   const map = new Map();
