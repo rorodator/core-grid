@@ -8,6 +8,8 @@ export const baseStyles = `
   --core-grid-bg: #0b0c0f;
   --core-grid-header-bg: #15171c;
   --core-grid-header-color: #f6f6f6;
+  /* Primary text color for body/content (separate from header color for contrast) */
+  --core-grid-text-color: var(--core-grid-header-color);
   --core-grid-header-height: 48px;
   --core-grid-row-bg: #111218;
   --core-grid-row-alt-bg: #0d0e13;
@@ -64,7 +66,7 @@ export const baseStyles = `
   --core-grid-day-hover-bg: rgba(16,24,40,0.06);
   display: block;
   font-family: var(--core-grid-font-family);
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   position: relative;
   contain: paint;
 }
@@ -75,6 +77,7 @@ export const baseStyles = `
   border-radius: 6px;
   display: flex;
   flex-direction: column;
+  height: 100%;
   overflow: visible;
 }
 
@@ -100,13 +103,14 @@ export const baseStyles = `
   padding: 8px 12px;
   border-bottom: 1px solid var(--core-grid-border-color);
   gap: 8px;
+  z-index: 25; /* ensure toolbar buttons stay above overlays/popovers */
 }
 
 .grid-toolbar button {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
   border-radius: 4px;
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   padding: 4px 8px;
   cursor: pointer;
 }
@@ -136,7 +140,7 @@ export const baseStyles = `
   text-align: left;
   border: 1px solid var(--core-grid-border-color);
   background: transparent;
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   padding: 4px 8px;
   border-radius: 4px;
 }
@@ -316,7 +320,7 @@ export const baseStyles = `
   flex-direction: column;
   overflow: hidden;
   background: var(--core-grid-bg);
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   border: 1px solid var(--core-grid-border-color);
   border-left: none;
   border-top: none;
@@ -350,7 +354,7 @@ export const baseStyles = `
   border-bottom: 1px solid var(--core-grid-border-color);
   z-index: 1;
   font-size: 11px;
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   opacity: .85;
 }
 .column-manager .cm-head-visible,
@@ -412,7 +416,7 @@ export const baseStyles = `
 .column-manager .cm-actions button {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
@@ -426,7 +430,7 @@ export const baseStyles = `
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   padding: 2px;
   border-radius: 4px;
   display: inline-flex;
@@ -647,9 +651,10 @@ export const baseStyles = `
   cursor: pointer;
 }
 
- .grid-body {
+.grid-body {
   position: relative;
-  height: 480px;
+  flex: 1 1 auto; /* take remaining height between header/pagination/diagnostics */
+  min-height: 0;  /* allow inner scroll element to size correctly */
   overflow: hidden;
 }
 
@@ -1094,7 +1099,7 @@ export const baseStyles = `
 .grid-pagination button {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   padding: 4px 8px;
   cursor: pointer;
   border-radius: 4px;
@@ -1103,7 +1108,7 @@ export const baseStyles = `
 .grid-pagination select {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  color: var(--core-grid-text-color, var(--core-grid-header-color));
   padding: 2px 6px;
   border-radius: 4px;
 }

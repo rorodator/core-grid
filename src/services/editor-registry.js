@@ -1,6 +1,6 @@
 /**
  * Editor Registry and built-in editors.
- * Provides registration and retrieval of cell editors by type,
+h'i * Provides registration and retrieval of cell editors by type,
  * and exposes a set of default editors (text, select, checkbox, date).
  *
  * Contract of an editor renderer:

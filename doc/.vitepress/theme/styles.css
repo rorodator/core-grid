@@ -1,0 +1,128 @@
+:root {
+  /* Site theme (light) */
+  --site-bg: #ffffff;
+  --site-fg: #0f172a;
+  --site-muted: #475569;
+  --site-border: #e2e8f0;
+  --site-accent: #2563eb;
+  --site-accent-contrast: #ffffff;
+  --site-card: #f8fafc;
+  /* Widen VitePress content area for large playgrounds */
+  --vp-layout-max-width: 1600px;
+  /* Left sidebar (section tree) */
+  --vp-sidebar-width: 200px;
+  /* Reduce horizontal gap between sidebar and body */
+  --vp-layout-gap: 8px;
+}
+
+.VPDoc {
+  background: radial-gradient(1200px 600px at 10% -10%, #eef2ff 0%, transparent 60%) , var(--site-bg);
+  color: var(--site-fg);
+}
+
+@media (min-width: 960px) {
+  .VPDoc .container {
+    /* reduce inner padding between sidebar and content */
+    padding-left: 8px;
+    padding-right: 12px;
+    column-gap: var(--vp-layout-gap) !important;
+    gap: var(--vp-layout-gap) !important;
+  }
+  .VPSidebar {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .VPDoc .content {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .VPDoc .content .content-container {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-left: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+  /* Make markdown content use full available width (like the playground) */
+  .VPDoc .vp-doc,
+  .VPDoc .vp-doc > * {
+    max-width: 100% !important;
+  }
+  .VPDoc .vp-doc :where(p, ul, ol, blockquote, table, pre) {
+    max-width: 100% !important;
+  }
+}
+
+.site-controls {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: 12px;
+}
+.site-controls select {
+  border: 1px solid var(--site-border);
+  background: var(--site-card);
+  color: var(--site-fg);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
+.vp-doc h1 {
+  font-size: 34px;
+  line-height: 1.2;
+}
+.hero-sub {
+  color: var(--site-muted);
+  margin-top: 6px;
+  margin-bottom: 16px;
+  font-size: 16px;
+}
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--site-accent) 12%, transparent);
+  color: var(--site-accent);
+  border: 1px solid color-mix(in oklab, var(--site-accent) 40%, transparent);
+}
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--site-accent);
+  background: var(--site-accent);
+  color: var(--site-accent-contrast);
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+.cta.secondary {
+  background: transparent;
+  color: var(--site-accent);
+}
+
+.playground-wrap {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+  /* keep within content column so it does not slide under the sidebar */
+  width: 100%;
+}
+.playground-card {
+  background: var(--site-card);
+  border: 1px solid var(--site-border);
+  border-radius: 8px;
+  padding: 10px;
+  box-shadow: 0 4px 12px rgba(15,23,42,0.06);
+}
+
+@media (max-width: 1024px) {
+  .playground-wrap {
+    grid-template-columns: 1fr;
+  }
+}
+
+

@@ -50,6 +50,17 @@ export const defaultLabelsByLocale = {
       pinNone: 'Aucune',
       pinLeft: 'Gauche',
       pinRight: 'Droite'
+    },
+    selection: {
+      headerMenu: 'Sélection',
+      headerMenuAria: 'Actions de sélection',
+      selectAll: 'Tout sélectionner',
+      unselectAll: 'Tout désélectionner',
+      selectPage: 'Sélectionner la page',
+      unselectPage: 'Désélectionner la page',
+      headerCheckboxAria: 'Afficher les actions de sélection',
+      rowCheckboxAria: 'Sélectionner la ligne',
+      groupCheckboxAria: 'Sélectionner le groupe'
     }
   },
   en: {
@@ -100,6 +111,17 @@ export const defaultLabelsByLocale = {
       pinNone: 'None',
       pinLeft: 'Left',
       pinRight: 'Right'
+    },
+    selection: {
+      headerMenu: 'Selection',
+      headerMenuAria: 'Selection actions',
+      selectAll: 'Select all rows',
+      unselectAll: 'Unselect all rows',
+      selectPage: 'Select current page',
+      unselectPage: 'Unselect current page',
+      headerCheckboxAria: 'Open selection actions',
+      rowCheckboxAria: 'Select row',
+      groupCheckboxAria: 'Select group'
     }
   }
 };

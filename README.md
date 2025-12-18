@@ -1,23 +1,29 @@
-# MyGRID Custom Element
+# MyGRID — Core Grid
 
-Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-grid>`) visant des cas d'usage financiers exigeants.
+MyGRID est un Web Component moderne (`<core-grid>`) pour construire des grilles rapides et puissantes, avec une API de configuration simple et prédictible.
+
+## Caractéristiques
+
+- Virtualisation (scroll fluide sur gros volumes)
+- Épinglage gauche/droite, auto‑resize, redimension par poignée
+- Sélection single/multi + rectangle (handles)
+- Édition inline (texte, nombre, select, checkbox, date), Undo/Redo
+- Filtres intégrés (texte, number/date range, options, multi‑select), opérateurs prévisibles
+- Tri multi‑critères et pagination (managed/controlled)
+- Grouping avec agrégats et navigation en arbre
+- Export CSV/XLS respectant visibilité/formatters
+- Thèmes (light/dark/BNP) et i18n (en/fr)
 
 ## Scripts
 
-- `npm run dev` : lance Webpack Dev Server avec la page de démonstration (`demo/`).
-- `npm run build` : produit `dist/core-grid.js` (bundle ES module) et `dist/core-grid.debug.js`.
-- `npm run test` : exécute la suite Jest (unitaires).
-- `npm run lint` : vérifie le code avec ESLint (Standard + Jest).
+- `npm run build` : produit `dist/core-grid.js`
+- `npm run dev` : lance la démo sous Webpack Dev Server
+- `npm run test` : tests unitaires (Jest)
+- `npm run lint` : ESLint
+- `npm run docs:dev` / `docs:build` / `docs:serve` : site de documentation (`/doc`)
+- `npm run docs:api` : génère la référence API (JSDoc) dans `/doc/api`
 
-## Structure
-
-- `src/` : code du composant, services (virtualisation, export, logging) et styles.
-- `demo/` : page de démonstration interactive et documentation rapide (ouvre `demo/index.html` après `npm run dev` ou `npm run build` pour disposer de `dist/`).
-- `index.html` : page de test minimale chargée directement depuis `dist/`.
-- `tests/` : tests unitaires + helpers.
-- `dist/` : bundles générés (non versionnés).
-
-## Utilisation rapide
+## Démarrage rapide
 
 ```html
 <script type="module" src="./dist/core-grid.js"></script>
@@ -26,22 +32,36 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
   const grid = document.getElementById('portfolio-grid');
   grid.setConfig({
     columns: [
-      { field: 'symbol', headerName: 'Symbole' },
-      { field: 'price', headerName: 'Prix', formatter: ({ value }) => value.toFixed(2) }
+      { field: 'symbol', headerName: 'Symbol', width: 120, pinned: 'left', enablePinning: false },
+      { field: 'name', headerName: 'Name', width: 220 },
+      { field: 'price', headerName: 'Price', formatter: ({ value }) => `€${Number(value).toFixed(2)}` }
     ],
-    data: [{ symbol: 'ABC', price: 12.34 }]
+    data: [{ id: 1, symbol: 'SYM001', name: 'Company 1', price: 12.34 }],
+    selection: { mode: 'single', showCheckboxes: false, primaryKey: 'id' },
+    themePreset: 'light',
+    locale: 'en'
   });
 </script>
 ```
 
-## Pages de test
+## Documentation
 
-- `demo/index.html` : démo complète client/server. Lancez `npm run dev` (qui écrit aussi dans `dist/`) ou `npm run build` avant d’ouvrir le fichier directement.
-- `index.html` : page minimale. Nécessite également la présence du bundle dans `dist/` (via `npm run build`).
-- `demo/grouping.html` : démo dédiée au regroupement multi-niveaux et aux agrégations.
-- `demo/master-detail.html` : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).
-- `demo/editing.html` : démo dédiée à l’édition inline et aux éditeurs extensibles.
-- `demo/clipboard.html` : démo du collage multi‑cellules (TSV/CSV) et Undo/Redo.
+- Site interactif (VitePress) : `npm run docs:dev` puis ouvre `http://localhost:5173`
+- Build: `npm run docs:build` puis `npm run docs:serve`
+- Référence API (JSDoc) : `npm run docs:api` (HTML généré dans `/doc/api`)
+
+## API (aperçu)
+
+- `setConfig(config)`, `updateConfig(partial)`, `setData(rows, { controlled? })`, `setColumns(cols)`
+- `pinColumn(field, 'left'|'right')`, `unpinColumn(field)`
+- `enablePagination()`, `disablePagination()`
+- `setLanguage(locale)`, `setThemePreset('light'|'dark'|'bnp')`, `setTheme(tokens)`
+- `registerEditor(type, renderer)`, `repaint()`
+- `getSelectedKeys()`, `selectAllRows()`, `clearSelection()`
+
+Événements clés : `selection-changed`, `page-request` (controlled), `page-changed`, `column-pin-change`, `column-resize`, `grid-log`.
+
+Pour des exemples détaillés et des démos interactives, consulte la doc dans `/doc`.
 
 ## Accessibilité (A11y)
 

@@ -524,11 +524,12 @@ localeSelect.addEventListener('change', (event) => {
 
 themeSelect.addEventListener('change', (event) => {
   const value = event.target.value;
-  grid.setThemePreset(value === 'light' ? 'light' : 'dark');
+  // Support 'light' | 'dark' | 'bnp' (and future presets)
+  grid.setThemePreset(value);
 });
 
 customElements.whenDefined('core-grid').then(() => {
-  themeSelect.value = 'light';
-  grid.setThemePreset('light');
+themeSelect.value = 'light';
+grid.setThemePreset('light');
 });
 

@@ -1,0 +1,1 @@
+import{_ as i,c as a,o as n,ag as t}from"./chunks/framework.XpGXk41u.js";const g=JSON.parse('{"title":"Cookbook","description":"","frontmatter":{},"headers":[],"relativePath":"cookbook.md","filePath":"cookbook.md"}'),h={name:"cookbook.md"};function k(l,s,e,p,E,r){return n(),a("div",null,[...s[0]||(s[0]=[t("",8)])])}const o=i(h,[["render",k]]);export{g as __pageData,o as default};

@@ -3709,6 +3709,11 @@ export class CoreGridElement extends HTMLElement {
     const toolbarConfig = config.toolbar || {};
     const toolbarVisible = toolbarConfig.visible;
     this.$.toolbar.style.display = toolbarVisible ? 'flex' : 'none';
+    // expose toolbar height for layout
+    try {
+      const h = toolbarVisible ? (this.$.toolbar.offsetHeight || 0) : 0;
+      this.$.root.style.setProperty('--core-grid-toolbar-height', `${h}px`);
+    } catch {}
     if (!toolbarVisible) {
       rowsInfo.textContent = '';
       this.#closeExportMenu();
@@ -3727,6 +3732,10 @@ export class CoreGridElement extends HTMLElement {
     const placeholder = labels.panelPlaceholder || 'Glissez une colonne ici pour grouper';
     const filterPlaceholder = labels.filterPlaceholder || 'Filtrer les groupes…';
     const removeChipLabel = labels.removeChip || 'Retirer';
+    if (filterInput) {
+      filterInput.setAttribute('placeholder', filterPlaceholder);
+      filterInput.setAttribute('aria-label', filterPlaceholder);
+    }
     const columns = this.#getGroupingOrder();
     const canGroup = grouping.groupable !== false;
     const canFilter = grouping.filterable !== false;
@@ -3955,20 +3964,25 @@ export class CoreGridElement extends HTMLElement {
     cell.draggable = false;
     // When grouping is enabled, do not show a "select all" checkbox in the header
     if (!this.#isGroupingEnabled()) {
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.className = 'selection-checkbox';
-    const rows = this.dataController.getRows();
-    const totalSelectable = rows.length;
-    const selectedCount = this.selectionController.getSelection().length;
-    checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
-    checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
+      const labels = this.configManager.get().labels?.selection || {};
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'selection-checkbox';
+      const rows = this.dataController.getRows();
+      const totalSelectable = rows.length;
+      const selectedCount = this.selectionController.getSelection().length;
+      checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
+      checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
+      // i18n/ARIA
+      const aria = labels.headerCheckboxAria || labels.headerMenuAria || 'Selection';
+      checkbox.setAttribute('aria-label', aria);
+      checkbox.setAttribute('title', labels.headerMenu || 'Selection');
       // The header checkbox now opens a selection actions menu (all / page)
       checkbox.addEventListener('click', (event) => {
         event.stopPropagation();
         this.#toggleSelectionMenu(cell);
-    });
-    cell.appendChild(checkbox);
+      });
+      cell.appendChild(checkbox);
     }
     const width = this.#getSelectionColumnWidth();
     cell.style.flex = '0 0 auto';
@@ -4019,12 +4033,13 @@ export class CoreGridElement extends HTMLElement {
       menu.appendChild(button);
     };
     const labels = this.configManager.get().labels || {};
+    const sel = labels.selection || {};
     const pageRows = this.#getDisplayRows();
     const allRows = this.dataController.getAllRows?.() || this.dataController.getRows();
-    addBtn('Select all rows', () => this.selectionController.selectAll(allRows));
-    addBtn('Unselect all rows', () => this.selectionController.clear());
-    addBtn('Select current page', () => this.selectionController.setRowsSelected(pageRows, true));
-    addBtn('Unselect current page', () => this.selectionController.setRowsSelected(pageRows, false));
+    addBtn(sel.selectAll || 'Select all rows', () => this.selectionController.selectAll(allRows));
+    addBtn(sel.unselectAll || 'Unselect all rows', () => this.selectionController.clear());
+    addBtn(sel.selectPage || 'Select current page', () => this.selectionController.setRowsSelected(pageRows, true));
+    addBtn(sel.unselectPage || 'Unselect current page', () => this.selectionController.setRowsSelected(pageRows, false));
     menu.addEventListener('mousedown', (e) => e.stopPropagation());
     menu.addEventListener('click', (e) => e.stopPropagation());
     menu.addEventListener('keydown', (e) => {
@@ -4065,12 +4080,14 @@ export class CoreGridElement extends HTMLElement {
     if (this.#isGroupingEnabled()) {
       this.$.pagination.style.display = 'none';
       this.$.pagination.innerHTML = '';
+      try { this.$.root.style.setProperty('--core-grid-pagination-height', '0px'); } catch {}
       return;
     }
     const stats = this.paginationController.getStats();
     if (stats.enabled === false) {
       this.$.pagination.style.display = 'none';
       this.$.pagination.innerHTML = '';
+      try { this.$.root.style.setProperty('--core-grid-pagination-height', '0px'); } catch {}
       return;
     }
     this.$.pagination.style.display = 'flex';
@@ -4109,6 +4126,10 @@ export class CoreGridElement extends HTMLElement {
     });
     this.$.pagination.replaceWith(wrapper);
     this.$.pagination = wrapper;
+    try {
+      const h = this.$.pagination.offsetHeight || 0;
+      this.$.root.style.setProperty('--core-grid-pagination-height', `${h}px`);
+    } catch {}
   }
 
   #renderDiagnostics() {
@@ -4117,6 +4138,7 @@ export class CoreGridElement extends HTMLElement {
     const diagnosticsConfig = config.diagnostics || {};
     if (!diagnosticsConfig.visible) {
       diagnostics.hidden = true;
+      try { this.$.root.style.setProperty('--core-grid-diagnostics-height', '0px'); } catch {}
       return;
     }
     const declaredData = Array.isArray(config.data) ? config.data.length : null;
@@ -4162,6 +4184,10 @@ export class CoreGridElement extends HTMLElement {
       : defaultText;
     diagnostics.hidden = !text;
     diagnostics.textContent = text || '';
+    try {
+      const h = diagnostics.hidden ? 0 : (diagnostics.offsetHeight || 0);
+      this.$.root.style.setProperty('--core-grid-diagnostics-height', `${h}px`);
+    } catch {}
   }
 
   #updateVirtualRange() {
@@ -5452,6 +5478,10 @@ export class CoreGridElement extends HTMLElement {
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.className = 'selection-checkbox';
+      // i18n/ARIA
+      const selLabels = this.configManager.get().labels?.selection || {};
+      const groupAria = selLabels.groupCheckboxAria || 'Select group';
+      checkbox.setAttribute('aria-label', groupAria);
       const descendantRows = this.#getGroupLeafRows(node);
       const total = descendantRows.length;
       const selectedCount = descendantRows.reduce((acc, r) => acc + (this.selectionController.isSelected(r) ? 1 : 0), 0);
@@ -5692,6 +5722,11 @@ export class CoreGridElement extends HTMLElement {
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.className = 'selection-checkbox';
+    // i18n/ARIA
+    const selLabels = this.configManager.get().labels?.selection || {};
+    const rowAriaBase = selLabels.rowCheckboxAria || 'Select row';
+    const key = this.selectionController.getKey(row);
+    checkbox.setAttribute('aria-label', key != null ? `${rowAriaBase} ${key}` : rowAriaBase);
     checkbox.checked = this.selectionController.isSelected(row);
     checkbox.addEventListener('click', (event) => event.stopPropagation());
     checkbox.addEventListener('change', () => {
