@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/export">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Export data to CSV or XLS with explicit scope: full dataset, current page, selected rows,
+  selection intersected with the page, or grouped hierarchy. A built-in toolbar exposes the same
+  options when <code>toolbar.visible</code> is enabled.
+</p>
+
+<h2>Export scopes</h2>
+<ul>
+  <li><code>all</code> — every row in memory (respecting filters unless configured otherwise).</li>
+  <li><code>page</code> — visible page when pagination is on.</li>
+  <li><code>selection</code> — only checked rows (see <a href="selection.html">Selection</a>).</li>
+  <li><code>grouped</code> — hierarchical export when grouping is active.</li>
+</ul>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Select a few rows then export. The toolbar at the top of the grid also offers export actions.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Export CSV / XLS', page: 'features/export' });
+const grid = mountGrid('demo', {
+  toolbar: { visible: true },
+  selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' }
+});
+renderDemoActions([
+  { label: 'Check some rows', onClick: () => 'Use checkboxes, then « Export CSV (selection) »' },
+  { label: 'Export CSV (all)', onClick: () => { grid.export({ type: 'csv', scope: 'all' }); return "export({ type: 'csv', scope: 'all' }) — download started"; } },
+  { label: 'Export XLS (all)', onClick: () => { grid.export({ type: 'xls', scope: 'all' }); return 'export XLS — 200 rows'; } },
+  { label: 'Export CSV (selection)', onClick: () => {
+    const n = grid.getSelectedKeys().length;
+    if (!n) return 'Select rows first (checkboxes)';
+    grid.export({ type: 'csv', scope: 'selection' });
+    return `export selection · ${n} row(s)`;
+  }}
+]);
+setDemoStatus('200 rows · toolbar visible · select rows then export selection');
+renderCodeBlocks(`toolbar: { visible: true }
+// export({ type: 'csv' | 'xls', scope: 'all' | 'selection' | 'page' | 'grouped' })`, `grid.export({ type: 'xls', scope: 'selection' });
+grid.export({ type: 'csv', scope: 'grouped', includeAggregates: true });`);
+</script>
+</body></html>

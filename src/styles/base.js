@@ -1,15 +1,9 @@
-/**
- * Base CSS tokens and component styles injected in <core-grid> shadow root.
- * Theme tokens are defined as CSS custom properties; see README for available tokens.
- */
 export const baseStyles = `
 :host {
   --core-grid-font-family: 'Inter', system-ui, sans-serif;
   --core-grid-bg: #0b0c0f;
   --core-grid-header-bg: #15171c;
   --core-grid-header-color: #f6f6f6;
-  /* Primary text color for body/content (separate from header color for contrast) */
-  --core-grid-text-color: var(--core-grid-header-color);
   --core-grid-header-height: 48px;
   --core-grid-row-bg: #111218;
   --core-grid-row-alt-bg: #0d0e13;
@@ -42,6 +36,13 @@ export const baseStyles = `
   --core-grid-group-select-border: var(--core-grid-border-color);
   --core-grid-group-select-outline: var(--core-grid-accent);
   --core-grid-font-size: 13px;
+  --core-grid-line-height: 1.4;
+  --core-grid-spacing-xs: 4px;
+  --core-grid-spacing-sm: 8px;
+  --core-grid-spacing-md: 12px;
+  --core-grid-spacing-lg: 16px;
+  --core-grid-radius-sm: 4px;
+  --core-grid-radius-md: 6px;
   --core-grid-pinned-left-width: 0px;
   --core-grid-pinned-right-width: 0px;
   /* Detail tokens */
@@ -51,24 +52,13 @@ export const baseStyles = `
   --core-grid-detail-padding: 0px;
   --core-grid-detail-skeleton-color: rgba(128,128,128,0.18);
   --core-grid-detail-skeleton-radius: 4px;
-  /* Popup/buttons (calendar/editors) */
-  --core-grid-popup-bg: var(--core-grid-filter-bg);
-  --core-grid-popup-border: var(--core-grid-filter-border);
-  --core-grid-popup-radius: 8px;
-  --core-grid-popup-shadow: 0 8px 24px rgba(16,24,40,0.18);
-  --core-grid-popup-padding: 10px;
-  --core-grid-button-bg: transparent;
-  --core-grid-button-border: var(--core-grid-filter-border);
-  --core-grid-button-radius: 6px;
-  --core-grid-button-color: inherit;
-  --core-grid-button-hover-bg: rgba(16,24,40,0.06);
-  --core-grid-button-active-bg: rgba(16,24,40,0.12);
-  --core-grid-day-hover-bg: rgba(16,24,40,0.06);
   display: block;
   font-family: var(--core-grid-font-family);
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   position: relative;
   contain: paint;
+  height: var(--core-grid-height, 480px);
+  min-height: 200px;
 }
 
 .grid-root {
@@ -77,8 +67,9 @@ export const baseStyles = `
   border-radius: 6px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   height: 100%;
-  overflow: visible;
+  min-height: 0;
 }
 
 .grid-popovers {
@@ -103,14 +94,14 @@ export const baseStyles = `
   padding: 8px 12px;
   border-bottom: 1px solid var(--core-grid-border-color);
   gap: 8px;
-  z-index: 25; /* ensure toolbar buttons stay above overlays/popovers */
+  flex-shrink: 0;
 }
 
 .grid-toolbar button {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
   border-radius: 4px;
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   padding: 4px 8px;
   cursor: pointer;
 }
@@ -140,7 +131,7 @@ export const baseStyles = `
   text-align: left;
   border: 1px solid var(--core-grid-border-color);
   background: transparent;
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   padding: 4px 8px;
   border-radius: 4px;
 }
@@ -165,11 +156,34 @@ export const baseStyles = `
   background: var(--core-grid-header-bg);
   border-bottom: 1px solid var(--core-grid-border-color);
   user-select: none;
+  flex-shrink: 0;
 }
 
 .grid-header-left,
 .grid-header-right {
   display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.grid-header-left {
+  width: var(--core-grid-pinned-left-width, auto);
+  max-width: var(--core-grid-pinned-left-width, none);
+}
+
+.grid-header-right {
+  width: var(--core-grid-pinned-right-width, auto);
+  max-width: var(--core-grid-pinned-right-width, none);
+}
+
+.grid-header-left .grid-header-cell.pinned-left,
+.grid-header-right .grid-header-cell.pinned-right {
+  position: relative;
+  left: auto;
+  right: auto;
+}
+
+.grid-header-left .grid-header-cell.pinned-left:last-child {
+  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.25);
 }
 
 .grid-header-scroll {
@@ -184,54 +198,15 @@ export const baseStyles = `
   display: none;
 }
 
-.grid-header-scroll::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--core-grid-dead-right, 0px);
-  height: 100%;
-  pointer-events: none;
-  background: var(--core-grid-header-bg);
-  z-index: 0; /* derrière les cellules d'entête */
-}
-
 .grid-header-center {
   display: inline-flex;
   width: max-content;
+  min-width: 100%;
 }
 
-/* Rectangle selection (simple overlay) */
-.grid-popovers .range-overlay {
-  position: absolute;
-  border: 2px solid var(--core-grid-accent);
-  background: color-mix(in oklab, var(--core-grid-accent) 18%, transparent);
-  pointer-events: none;
-  z-index: 22;
-  overflow: visible;
+.grid-root[data-auto-resize="true"] .grid-header-center {
+  width: 100%;
 }
-
-/* During rectangle drag, prevent native text selection */
-.grid-root.dragging, .grid-root.dragging * {
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  user-select: none;
-}
-
-/* Fill handles (top-left and bottom-right) */
-.grid-popovers .range-handle {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  background: var(--core-grid-accent);
-  border-radius: 2px;
-  pointer-events: auto;
-  box-shadow: 0 0 0 2px #fff;
-  z-index: 999;
-  display: block;
-}
-
-/* When auto-resize is enabled, we let header center follow content width (no forced 100%) */
 
 .grid-header-cell {
   flex: 1;
@@ -247,6 +222,16 @@ export const baseStyles = `
   background: var(--core-grid-header-bg);
   box-sizing: border-box;
   cursor: grab;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.grid-header-cell .label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .grid-header-cell.dragging {
@@ -265,7 +250,7 @@ export const baseStyles = `
   position: absolute;
   right: 0;
   top: 0;
-  width: 5px;
+  width: 4px;
   height: 100%;
   cursor: col-resize;
 }
@@ -300,6 +285,7 @@ export const baseStyles = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: 0 0 auto;
 }
 
 /* Column Manager popup */
@@ -320,7 +306,7 @@ export const baseStyles = `
   flex-direction: column;
   overflow: hidden;
   background: var(--core-grid-bg);
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   border: 1px solid var(--core-grid-border-color);
   border-left: none;
   border-top: none;
@@ -354,7 +340,7 @@ export const baseStyles = `
   border-bottom: 1px solid var(--core-grid-border-color);
   z-index: 1;
   font-size: 11px;
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   opacity: .85;
 }
 .column-manager .cm-head-visible,
@@ -416,7 +402,7 @@ export const baseStyles = `
 .column-manager .cm-actions button {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
@@ -430,7 +416,7 @@ export const baseStyles = `
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   padding: 2px;
   border-radius: 4px;
   display: inline-flex;
@@ -539,29 +525,6 @@ export const baseStyles = `
   box-sizing: border-box;
 }
 
-/* Date range filter: input with embedded calendar button */
-.filter-popover .filter-input-with-icon {
-  position: relative;
-  display: block;
-}
-.filter-popover .filter-input-with-icon > .filter-input {
-  padding-right: 28px; /* room for icon */
-}
-.filter-popover .filter-input-with-icon > .filter-calendar-btn {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--core-grid-filter-color);
-}
-/* Hide native calendar icon */
-.filter-popover .filter-input-with-icon > .filter-input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; display: none; }
-.filter-popover .filter-input-with-icon > .filter-input[type="date"] { -webkit-appearance: none; appearance: none; background: transparent; }
-
 .filter-actions {
   margin-top: 10px;
   display: flex;
@@ -651,10 +614,10 @@ export const baseStyles = `
   cursor: pointer;
 }
 
-.grid-body {
+ .grid-body {
   position: relative;
-  flex: 1 1 auto; /* take remaining height between header/pagination/diagnostics */
-  min-height: 0;  /* allow inner scroll element to size correctly */
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -663,19 +626,6 @@ export const baseStyles = `
   height: 100%;
   overflow: auto;
   position: relative;
-  z-index: 1; /* au-dessus de l’overlay de .grid-body::after */
-}
-
-.grid-body::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: var(--core-grid-dead-right, 0px);
-  bottom: 0; /* couvre toute la hauteur du body, indépendamment du scroll interne */
-  pointer-events: none;
-  background: var(--core-grid-header-bg);
-  z-index: 0; /* derrière le contenu */
 }
 
 .grid-rows {
@@ -827,6 +777,7 @@ export const baseStyles = `
   padding: 8px 12px;
   border-bottom: 1px solid var(--core-grid-group-panel-border);
   background: var(--core-grid-group-panel-bg);
+  flex-shrink: 0;
 }
 .group-panel-filter {
   width: 100%;
@@ -904,17 +855,13 @@ export const baseStyles = `
   background: var(--core-grid-header-bg);
   z-index: 6;
 }
-/* Header right group: do not make the group sticky; cells handle sticky offsets */
-.grid-header-right { display: inline-flex; }
-/* Header dead zone (customizable) */
-/* Header dead zone overlay disabled (reverted) */
-.grid-header-scroll .header-dead-zone { display: none !important; }
 
 .grid-row .pinned-left,
 .grid-row .pinned-right {
   position: sticky;
   background-color: var(--core-grid-row-bg);
   z-index: 5;
+  flex-shrink: 0;
 }
 
 .grid-row:nth-child(even) .pinned-left,
@@ -958,8 +905,10 @@ export const baseStyles = `
   outline-offset: -1px;
 }
 
-.grid-row .pinned-right { right: 0; }
-.grid-header .pinned-right { right: 0; }
+.grid-row .pinned-right,
+.grid-header .pinned-right {
+  right: 0;
+}
 
 .grid-row .pin-right-boundary,
 .grid-header .pin-right-boundary {
@@ -976,11 +925,6 @@ export const baseStyles = `
 }
 
 .grid-row:focus {
-  outline: 1px solid var(--core-grid-accent);
-  outline-offset: -1px;
-}
-
-.grid-cell:focus {
   outline: 1px solid var(--core-grid-accent);
   outline-offset: -1px;
 }
@@ -1051,30 +995,12 @@ export const baseStyles = `
   box-sizing: border-box;
 }
 
-/* Column alignment helpers */
-.grid-cell.align-left { text-align: left; }
-.grid-cell.align-center { text-align: center; }
-.grid-cell.align-right { text-align: right; }
-.grid-cell.align-center input,
-.grid-cell.align-center textarea,
-.grid-cell.align-center select { text-align: center; }
-.grid-cell.align-right input,
-.grid-cell.align-right textarea,
-.grid-cell.align-right select { text-align: right; }
-
 .grid-cell:last-child {
   border-right: none;
 }
 
 .grid-cell.editing {
   background: rgba(26, 209, 165, 0.15);
-}
-
-.grid-cell.editing input.invalid,
-.grid-cell.editing textarea.invalid,
-.grid-cell.editing select.invalid {
-  outline: 1px solid var(--core-grid-warning);
-  outline-offset: -1px;
 }
 
 .grid-cell input {
@@ -1086,6 +1012,108 @@ export const baseStyles = `
   outline: none;
 }
 
+.grid-infinite-loading {
+  padding: var(--core-grid-spacing-sm) var(--core-grid-spacing-md);
+  text-align: center;
+  font-size: var(--core-grid-font-size);
+  line-height: var(--core-grid-line-height);
+  color: var(--core-grid-header-color);
+  border-top: 1px solid var(--core-grid-border-color);
+  background: var(--core-grid-bg);
+}
+
+.grid-frozen-top {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: var(--core-grid-header-height, 48px);
+  z-index: 4;
+  background: var(--core-grid-row-bg);
+  border-bottom: 2px solid var(--core-grid-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.grid-frozen-top .grid-row {
+  flex-shrink: 0;
+}
+
+.grid-frozen-top::-webkit-scrollbar {
+  display: none;
+}
+
+.grid-frozen-top .grid-row {
+  background: var(--core-grid-row-bg);
+}
+
+.selection-rubber-band {
+  position: absolute;
+  border: 1px dashed var(--core-grid-accent);
+  background: color-mix(in srgb, var(--core-grid-accent) 18%, transparent);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.grid-cell.cell-active {
+  outline: 2px solid var(--core-grid-accent);
+  outline-offset: -2px;
+}
+
+.fill-handle {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 8px;
+  height: 8px;
+  background: var(--core-grid-accent);
+  border: 1px solid var(--core-grid-bg);
+  cursor: crosshair;
+  z-index: 2;
+}
+
+.grid-footer {
+  display: flex;
+  position: relative;
+  background: var(--core-grid-header-bg);
+  border-top: 1px solid var(--core-grid-border-color);
+  font-size: var(--core-grid-font-size);
+  font-weight: 600;
+  color: var(--core-grid-header-color);
+  flex-shrink: 0;
+}
+
+.grid-footer-left,
+.grid-footer-right {
+  display: flex;
+  flex: 0 0 auto;
+  z-index: 2;
+}
+
+.grid-footer-scroll {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.grid-footer-center {
+  display: flex;
+  min-width: max-content;
+}
+
+.grid-footer-cell {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border-right: 1px solid var(--core-grid-border-color);
+}
+
+.grid-footer-cell:last-child {
+  border-right: none;
+}
+
 .grid-pagination {
   display: flex;
   justify-content: space-between;
@@ -1094,12 +1122,13 @@ export const baseStyles = `
   border-top: 1px solid var(--core-grid-border-color);
   font-size: var(--core-grid-font-size);
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .grid-pagination button {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   padding: 4px 8px;
   cursor: pointer;
   border-radius: 4px;
@@ -1108,7 +1137,7 @@ export const baseStyles = `
 .grid-pagination select {
   background: transparent;
   border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-text-color, var(--core-grid-header-color));
+  color: var(--core-grid-header-color);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -1121,61 +1150,6 @@ export const baseStyles = `
   background: rgba(255, 255, 255, 0.03);
   max-height: 120px;
   overflow: auto;
-}
-
-/* Calendar popup (date/datetime editors) */
-.cg-date-popover {
-  position: absolute;
-  z-index: 1000;
-  background: var(--core-grid-popup-bg, var(--core-grid-filter-bg, #fff));
-  color: inherit;
-  border: 1px solid var(--core-grid-popup-border, var(--core-grid-filter-border, #D0D5DD));
-  border-radius: var(--core-grid-popup-radius, 8px);
-  box-shadow: var(--core-grid-popup-shadow, 0 8px 24px rgba(16,24,40,0.18));
-  padding: var(--core-grid-popup-padding, 10px);
-  min-width: 232px;
-}
-.cg-date-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.cg-date-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-.cg-date-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.cg-date-actions { display: flex; gap: 6px; }
-.cg-time-wrap { display: flex; align-items: center; gap: 6px; }
-.cg-time-label { font-size: 12px; }
-.cg-btn {
-  background: var(--core-grid-button-bg, transparent);
-  border: 1px solid var(--core-grid-button-border, var(--core-grid-filter-border, #D0D5DD));
-  border-radius: var(--core-grid-button-radius, 6px);
-  color: var(--core-grid-button-color, inherit);
-  padding: 4px 8px;
-  cursor: pointer;
-  transition: background .15s ease, box-shadow .15s ease, transform .05s ease;
-}
-.cg-btn:hover { background: var(--core-grid-button-hover-bg, rgba(16,24,40,0.06)); }
-.cg-btn:active { background: var(--core-grid-button-active-bg, rgba(16,24,40,0.12)); transform: translateY(1px); }
-.cg-day {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 6px;
-  cursor: pointer;
-}
-.cg-day:hover { background: var(--core-grid-day-hover-bg, rgba(16,24,40,0.06)); }
-.cg-day.is-today { border-color: var(--core-grid-accent, #3B82F6); }
-.cg-day.is-selected {
-  background: color-mix(in oklab, var(--core-grid-accent, #3B82F6) 12%, transparent);
-  border-color: var(--core-grid-accent, #3B82F6);
-}
-/* Hide native icons in editing date/datetime inputs */
-.grid-cell.editing input[type="date"],
-.grid-cell.editing input[type="datetime-local"] {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-}
-.grid-cell.editing input[type="date"]::-webkit-calendar-picker-indicator,
-.grid-cell.editing input[type="datetime-local"]::-webkit-calendar-picker-indicator {
-  opacity: 0;
-  display: none;
 }
 `;
 

@@ -19,8 +19,7 @@ const columns = [
     width: 100,
     editable: true,
     editor: 'text',
-    editorParams: { textType: 'integer' },
-    align: 'right'
+    editorParams: { textType: 'integer' }
   },
   {
     field: 'price',
@@ -28,13 +27,8 @@ const columns = [
     width: 120,
     editable: true,
     editor: 'text',
-    editorParams: { textType: 'number' },
-    align: 'right'
+    editorParams: { textType: 'number' }
   },
-  { field: 'active', headerName: 'Active', width: 100, editable: true, editor: 'checkbox' },
-  { field: 'startDate', headerName: 'Start', width: 180, editable: true, editor: 'date', editorParams: { format: 'DD/MM/YYYY', calendar: 'popup' }, filterType: 'date-range', align: 'center' },
-  { field: 'updatedAt', headerName: 'Updated', width: 200, editable: true, editor: 'datetime', editorParams: { format: 'DD/MM/YYYY HH:mm' }, align: 'center' },
-  { field: 'notes', headerName: 'Notes', width: 240, editable: true, editor: 'textarea', editorParams: { rows: 3 } },
   {
     field: 'status',
     headerName: 'Status',
@@ -65,7 +59,20 @@ grid.setConfig({
   columns,
   data: rows,
   selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
-  edit: { enabled: true }
+  edit: { enabled: true },
+  theme: {
+    '--core-grid-bg': '#ffffff',
+    '--core-grid-header-bg': '#f7f8fa',
+    '--core-grid-header-color': '#0e1116',
+    '--core-grid-row-bg': '#ffffff',
+    '--core-grid-row-alt-bg': '#fafbfc',
+    '--core-grid-row-hover-bg': '#f2f4f7',
+    '--core-grid-row-selected-bg': '#e6f7f1',
+    '--core-grid-border-color': '#e5e7eb',
+    '--core-grid-filter-bg': '#ffffff',
+    '--core-grid-filter-color': '#0e1116',
+    '--core-grid-filter-border': '#e5e7eb'
+  }
 });
 
 // Expose for console
@@ -76,8 +83,6 @@ const toggleEditBtn = document.getElementById('toggle-edit');
 const registerPriorityBtn = document.getElementById('register-priority');
 const setPriorityColBtn = document.getElementById('set-priority-column');
 const exportCsvBtn = document.getElementById('export-csv');
-const enterBehaviorSel = document.getElementById('enter-behavior');
-const escBehaviorSel = document.getElementById('esc-behavior');
 
 // Controlled mode toggle
 (() => {
@@ -94,9 +99,6 @@ const refreshButtons = () => {
   const edit = grid.configManager.get().edit || {};
   toggleEditBtn.textContent = `Édition: ${edit.enabled !== false ? 'ON' : 'OFF'}`;
   if (toggleControlledBtn) toggleControlledBtn.textContent = `Mode contrôlé: ${edit.mode === 'controlled' ? 'ON' : 'OFF'}`;
-  const post = edit.postEditNavigation || { enter: 'stay', esc: 'stay' };
-  if (enterBehaviorSel) enterBehaviorSel.value = post.enter || 'stay';
-  if (escBehaviorSel) escBehaviorSel.value = post.esc || 'stay';
 };
 
 if (toggleControlledBtn) {
@@ -142,22 +144,6 @@ setPriorityColBtn.addEventListener('click', () => {
 exportCsvBtn.addEventListener('click', () => {
   grid.export({ type: 'csv', scope: 'page' });
 });
-
-// Post-edit navigation selectors
-if (enterBehaviorSel) {
-  enterBehaviorSel.addEventListener('change', () => {
-    const val = enterBehaviorSel.value === 'move' ? 'move' : 'stay';
-    grid.setEditNavigation?.({ enter: val });
-    refreshButtons();
-  });
-}
-if (escBehaviorSel) {
-  escBehaviorSel.addEventListener('change', () => {
-    const val = escBehaviorSel.value === 'move' ? 'move' : 'stay';
-    grid.setEditNavigation?.({ esc: val });
-    refreshButtons();
-  });
-}
 
 // Simulated async validation for controlled mode
 const shouldReject = (field, value) => {

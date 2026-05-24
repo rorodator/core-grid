@@ -110,6 +110,25 @@ const diagnosticsFormatter = ({ filteredRows, totalRows, filtered, selectedRows 
   return `${filteredRows.toLocaleString('fr-FR')} lignes filtrées / ${totalRows.toLocaleString('fr-FR')} disponibles${selectionInfo}`;
 };
 
+const lightTheme = {
+  '--core-grid-bg': '#fafafa',
+  '--core-grid-header-bg': '#e1e5ec',
+  '--core-grid-header-color': '#0d1117',
+  '--core-grid-row-bg': '#ffffff',
+  '--core-grid-row-alt-bg': '#f3f4f6',
+  '--core-grid-border-color': '#d0d7e3',
+  '--core-grid-accent': '#2563eb',
+  '--core-grid-row-hover-bg': '#e8ecf5',
+  '--core-grid-row-selected-bg': '#dbeafe',
+  '--core-grid-pin-color': '#2563eb',
+  '--core-grid-filter-bg': '#ffffff',
+  '--core-grid-filter-color': '#0d1117',
+  '--core-grid-filter-border': '#cbd5f5',
+  '--core-grid-pin-popover-bg': '#ffffff',
+  '--core-grid-pin-popover-color': '#0d1117',
+  '--core-grid-pin-popover-border': '#d0d7e3'
+};
+
 grid.setConfig({
   columns,
   data: localData,
@@ -125,7 +144,8 @@ grid.setConfig({
       price: 'avg'
     },
     collapseDefault: 'expanded'
-  }
+  },
+  theme: lightTheme
 });
 
 const logEvent = (label, detail = {}) => {
@@ -345,32 +365,6 @@ const attachAdvancedGroupingControls = () => {
       panel.appendChild(el);
     }
   };
-
-  // A11y: Focus visible ON/OFF
-  const btnFocus = document.createElement('button');
-  btnFocus.id = 'a11y-focus-visible';
-  const STYLE_ID = 'a11y-focus-style';
-  const setFocusLabel = (on) => { btnFocus.textContent = `Focus visible: ${on ? 'ON' : 'OFF'}`; };
-  setFocusLabel(!!grid.shadowRoot?.getElementById?.(STYLE_ID));
-  btnFocus.addEventListener('click', () => {
-    const existing = grid.shadowRoot?.getElementById?.(STYLE_ID);
-    if (existing) {
-      existing.remove();
-      setFocusLabel(false);
-      return;
-    }
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = `
-      .grid-row:focus, .grid-cell:focus {
-        outline: 2px solid var(--core-grid-accent) !important;
-        outline-offset: -1px;
-      }
-    `;
-    grid.shadowRoot?.appendChild(style);
-    setFocusLabel(true);
-  });
-  insertBeforeAnchor(btnFocus);
 
   // 1) Toggle animations
   const btnAnim = document.createElement('button');

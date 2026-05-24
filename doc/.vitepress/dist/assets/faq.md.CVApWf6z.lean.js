@@ -1,1 +1,0 @@
-import{_ as e,c as o,o as t,ag as l}from"./chunks/framework.XpGXk41u.js";const p=JSON.parse('{"title":"FAQ","description":"","frontmatter":{},"headers":[],"relativePath":"faq.md","filePath":"faq.md"}'),i={name:"faq.md"};function r(d,a,n,s,c,h){return t(),o("div",null,[...a[0]||(a[0]=[l("",7)])])}const _=e(i,[["render",r]]);export{p as __pageData,_ as default};

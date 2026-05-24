@@ -124,6 +124,38 @@ export class SelectionController {
     }
   }
 
+  /**
+   * Selects or deselects a contiguous range of rows (multi).
+   * @param {Array<object>} rows - Ordered selectable rows
+   * @param {number} fromIndex
+   * @param {number} toIndex
+   * @param {boolean} [selected=true]
+   */
+  selectRange(rows = [], fromIndex, toIndex, selected = true) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') return;
+    if (!Array.isArray(rows) || !rows.length) return;
+    const start = Math.max(0, Math.min(fromIndex, toIndex));
+    const end = Math.min(rows.length - 1, Math.max(fromIndex, toIndex));
+    let changed = false;
+    for (let index = start; index <= end; index += 1) {
+      const key = this.#getRowKey(rows[index]);
+      if (key === undefined || key === null) continue;
+      if (selected) {
+        if (!this.selectedKeys.has(key)) {
+          this.selectedKeys.add(key);
+          changed = true;
+        }
+      } else if (this.selectedKeys.has(key)) {
+        this.selectedKeys.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#emitChange();
+    }
+  }
+
   getSelection() {
     return Array.from(this.selectedKeys);
   }

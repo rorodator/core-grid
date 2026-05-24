@@ -128,6 +128,11 @@ export class DataController {
     }
   }
 
+  /** Returns the current sort model. */
+  getSortModel() {
+    return this.sortModel;
+  }
+
   /**
    * Returns a slice of the view rows corresponding to a page (managed mode).
    * If pagination mode is not managed, returns the whole view.
@@ -147,6 +152,29 @@ export class DataController {
   /** Returns the original (unfiltered) rows. */
   getAllRows() {
     return this.originalRows;
+  }
+
+  /**
+   * Appends rows to the current dataset.
+   * @param {Array<object>} rows
+   * @param {{ controlled?: boolean }} [options]
+   * @returns {Array<object>} view rows
+   */
+  appendRows(rows = [], { controlled = false } = {}) {
+    const nextRows = Array.isArray(rows) ? rows : [];
+    if (!nextRows.length) return this.viewRows;
+    this.originalRows = this.originalRows.concat(nextRows);
+    const config = this.configManager.get();
+    if (!controlled && config.paginationMode === 'managed') {
+      this.configManager.update({
+        pagination: {
+          ...config.pagination,
+          totalRows: this.originalRows.length
+        }
+      });
+    }
+    this.#rebuildView();
+    return this.viewRows;
   }
 
   /** Returns the current group tree (or null when grouping disabled). */

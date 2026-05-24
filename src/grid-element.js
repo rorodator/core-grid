@@ -10,6 +10,11 @@ import { baseStyles } from './styles/base.js';
 import { EditorRegistry, registerDefaultEditors } from './services/editor-registry.js';
 import { cloneValue } from './utils/object.js';
 import { hasFilterValue } from './utils/filter-utils.js';
+import { resolveSummaryValue } from './utils/summary-utils.js';
+import { getThemePreset } from './config/theme-presets.js';
+import { injectFeatureColumns, isFeatureColumn } from './config/feature-columns.js';
+import { EditHistory } from './services/edit-history.js';
+import { rowsToTsv, parseClipboardTsv } from './services/clipboard-service.js';
 
 const SELECTION_FIELD = '__core_grid_selection__';
 const SELECTION_COLUMN_WIDTH = 44;
@@ -38,62 +43,24 @@ template.innerHTML = `
       </div>
       <div class="grid-header-right"></div>
     </div>
+    <div class="grid-frozen-top" hidden></div>
     <div class="grid-body">
       <div class="grid-scroll">
         <div class="grid-rows">
           <div class="grid-virtual"></div>
         </div>
+        <div class="selection-rubber-band" hidden></div>
       </div>
       <div class="grid-empty" hidden>No data</div>
+      <div class="grid-infinite-loading" hidden></div>
     </div>
+    <div class="grid-footer" hidden></div>
     <div class="grid-popovers"></div>
     <div class="grid-pagination"></div>
     <div class="diagnostics" hidden></div>
   </div>
 `;
 
-/**
- * CoreGridElement
- * Web Component <core-grid> providing a high-performance data grid with:
- * - Virtualized rows, column pinning, auto-resize, infinite scroll
- * - Grouping (managed/controlled), filters (renderers + operators), sorting
- * - Selection (single/multi with rectangle overlay and fill handles)
- * - Editing (managed/controlled), clipboard, export (CSV/XLSX)
- * - Theming via CSS tokens and presets, diagnostics, toolbar
- *
- * Public API (selected):
- * - setConfig(config): void
- * - updateConfig(partial): void
- * - setData(rows, { controlled? }): void
- * - setColumns(columns): void
- * - setLabels(labels): void
- * - setLanguage(locale): void
- * - enablePagination(): void
- * - disablePagination(): void
- * - pinColumn(field, position): void
- * - unpinColumn(field): void
- * - setTheme(tokens): void
- * - setThemePreset('light'|'dark'|'condensed'): void
- * - registerEditor(type, renderer): void
- * - repaint(): void
- * - selectAllRows(): void
- * - clearSelection(): void
- * - getSelectedKeys(): string[]
- * - saveFilterPreset(name): void
- * - loadFilterPreset(name): void
- * - clearAllFilters(): void
- *
- * Custom events (emitted on the component):
- * - column-pin-change { field: string, pinned: 'left'|'right'|null }
- * - column-resize { columns: ColumnDef[] }
- * - columns-model-change { columns: ColumnDef[] }
- * - grouping-change { columns: string[], enabled: boolean }
- * - group-filter-options-change { filterNormalize: string, filterBy: string[] }
- * - selection-changed string[] (selected keys)
- * - page-request { page, pageSize } (controlled)
- * - page-size-request { pageSize } (controlled)
- * - grid-log any (diagnostics hook)
- */
 export class CoreGridElement extends HTMLElement {
   static get observedAttributes() {
     return ['data', 'columns'];
@@ -103,8 +70,6 @@ export class CoreGridElement extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this.shadowRoot.appendChild(template.content.cloneNode(true));
-    // Make host focusable to keep Tab events within the component when virtualized rows leave the DOM
-    if (this.tabIndex == null) { try { this.tabIndex = -1; } catch {} }
 
     this.configManager = new ConfigManager();
     this.filterRegistry = new FilterRendererRegistry();
@@ -130,28 +95,11 @@ export class CoreGridElement extends HTMLElement {
     });
     this.editorRegistry = new EditorRegistry();
     registerDefaultEditors(this.editorRegistry);
+    this.editHistory = new EditHistory();
 
     this.state = {
       virtualRange: { startIndex: 0, endIndex: 0 },
       editing: null,
-      // simple rectangle selection state (overlay-based)
-      selectionRect: null, // { r1,c1,r2,c2 }
-      rangePending: false,
-      rangeSelecting: false,
-      rangeStartX: 0,
-      rangeStartY: 0,
-      rangeAnchor: null, // { r,c }
-      rangeOverlayEl: null,
-      rangeHandleTL: null,
-      rangeHandleBR: null,
-      // fill handle drag state
-      fillSelecting: false,
-      fillCorner: null, // 'tl' | 'br'
-      fillSourceRect: null, // normalized { r1,c1,r2,c2 }
-      fillTargetRect: null, // live extended rect while dragging
-      // Linear history timeline with cursor (replaces dual stacks)
-      history: [],
-      historyPtr: 0,
       columnOrder: [],
       activeFilterField: null,
       activeFilterElement: null,
@@ -171,7 +119,13 @@ export class CoreGridElement extends HTMLElement {
       detailOpen: new Set(),
       detailHeights: new Map(),
       detailObservers: new Map(),
-      detailRaf: null
+      detailRaf: null,
+      selectionAnchorIndex: null,
+      infiniteScrollPending: false,
+      activeCell: null,
+      fillDrag: null,
+      rubberBand: null,
+      editHistorySnapshot: null
     };
     this.state.detailOpenOrder = [];
     this.state.activeColumnsManager = null;
@@ -180,7 +134,6 @@ export class CoreGridElement extends HTMLElement {
       this.#applyPinnedOffsets();
       this.#paintRows();
       this.#syncVerticalScrollbarGap();
-      this.#updateDeadZoneOverlay();
     };
 
     this.#cacheElements();
@@ -188,12 +141,10 @@ export class CoreGridElement extends HTMLElement {
     this.#bindGroupPanel();
     this.#bindScroll();
     this.#bindOutsideClick();
+    this.#bindKeyboard();
+    this.#bindRubberBand();
     this.#applyTheme(this.configManager.get().theme);
-    this.#bindStatePersistence();
-    // Focus logical state { rowIndex, field }
-    this.state.focus = null;
     this.addEventListener('selection-changed', () => {
-      const focusState = this.#rememberFocus();
       // When grouping is enabled, avoid re-rendering the header to prevent micro width shifts.
       // Only repaint rows (checkboxes, tri-state).
       if (this.#shouldRenderSelectionColumn() && !this.#isGroupingEnabled()) {
@@ -203,1286 +154,21 @@ export class CoreGridElement extends HTMLElement {
       }
       this.#paintRows();
       this.#renderDiagnostics();
-      this.#restoreFocus(focusState);
     });
   }
 
   connectedCallback() {
+    if (!this.hasAttribute('tabindex')) {
+      this.setAttribute('tabindex', '0');
+    }
     this.#render();
     this.#emit('grid-ready', { version: '1.0.0' });
     window.addEventListener('resize', this.handleWindowResize);
     this.#syncVerticalScrollbarGap();
-    // Rectangle selection: pointerdown->pending, pointermove->selecting, pointerup->stop
-    this.shadowRoot.addEventListener('pointerdown', (e) => {
-      // Ignore non-left, editors, and non-cells
-      if (e.button !== 0) return;
-      if (!(e.target instanceof Element)) return;
-      if (e.target.closest?.('.grid-cell.editing')) return;
-      // Pour l'ancre, s'aligner exactement sur la cellule cliquée (comme le focus)
-      const cell = e.target.closest?.('.grid-cell');
-      const pos = this.#logicalCellFromCellElement(cell);
-      if (!pos) return;
-      // Do not block focus/click; just arm pending state
-      this.state.rangePending = true;
-      this.state.rangeStartX = e.clientX;
-      this.state.rangeStartY = e.clientY;
-      this.state.rangeAnchor = pos; // { r,c }
-    }, true);
-    this._rectMove = this._rectMove || ((e) => {
-      // Escapes if not armed
-      if (this.state.rangePending && !this.state.rangeSelecting) {
-        const dx = Math.abs(e.clientX - this.state.rangeStartX);
-        const dy = Math.abs(e.clientY - this.state.rangeStartY);
-        if (dx + dy > 4) {
-          this.state.rangeSelecting = true;
-          this.state.selectionRect = { r1: this.state.rangeAnchor.r, c1: this.state.rangeAnchor.c, r2: this.state.rangeAnchor.r, c2: this.state.rangeAnchor.c };
-          // add dragging class to prevent native selection
-          try { this.$?.root?.classList?.add('dragging'); } catch {}
-          // Clear any row selection when starting a rectangle selection
-          try { this.selectionController.clear?.(); } catch {}
-        }
-      }
-      if (!this.state.rangeSelecting) return;
-      const pos = this.#logicalPosFromPointer(e);
-      if (pos) {
-        this.state.selectionRect.r2 = pos.r;
-        this.state.selectionRect.c2 = pos.c;
-        this.#updateSelectionOverlay();
-      }
-    });
-    window.addEventListener('pointermove', this._rectMove, true);
-    this._rectUp = this._rectUp || (() => {
-      if (!this.state.rangeSelecting) { this.state.rangePending = false; this.state.rangeAnchor = null; return; }
-      this.state.rangeSelecting = false;
-      this.state.rangePending = false;
-      this.state.rangeAnchor = null;
-      // Keep overlay until next Tab/Arrow/click; remove dragging class
-      try { this.$?.root?.classList?.remove('dragging'); } catch {}
-    });
-    window.addEventListener('pointerup', this._rectUp, true);
-    // Shift+click: extend rectangle selection from anchor to clicked cell (no data write)
-    this.shadowRoot.addEventListener('click', (e) => {
-      if (!e.shiftKey) return;
-      if (this.state.editing) return;
-      const cell = e.target?.closest?.('.grid-cell');
-      if (!cell || !this.$?.virtual?.contains?.(cell)) return;
-      const pos = this.#logicalCellFromCellElement(cell);
-      if (!pos) return;
-      e.preventDefault(); e.stopPropagation();
-      const rows = this.dataController.getRows?.() || [];
-      const cols = this.#getOrderedColumns() || [];
-      if (!rows.length || !cols.length) return;
-      // Ensure anchor exists
-      let anchor = this.state.rangeAnchor;
-      if (!anchor) {
-        // Prefer current focused logical cell
-        let logical = null;
-        try {
-          const ae = this.shadowRoot.activeElement;
-          const focusedCell = ae?.closest?.('.grid-cell');
-          logical = this.#logicalCellFromCellElement(focusedCell);
-        } catch {}
-        const selectionCol = this.#shouldRenderSelectionColumn();
-        const caretCol = this.#shouldRenderDetailCaretColumn();
-        const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-        if (!logical && this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.rowIndex) && Number.isFinite(this.state.logicalFocus.colIndex)) {
-          logical = { r: this.state.logicalFocus.rowIndex, c: this.state.logicalFocus.colIndex - base };
-        }
-        const r = Math.max(0, Math.min(rows.length - 1, logical?.r ?? pos.r));
-        const c = Math.max(0, Math.min(cols.length - 1, logical?.c ?? pos.c));
-        anchor = { r, c };
-        this.state.rangeAnchor = anchor;
-        this.state.selectionRect = { r1: r, c1: c, r2: r, c2: c };
-      }
-      // Build rectangle and update overlay; keep focus on anchor (Excel-like)
-      this.state.selectionRect = this.#normalizeRect({ r1: anchor.r, c1: anchor.c, r2: pos.r, c2: pos.c });
-      this.#updateSelectionOverlay();
-      // Refocus anchor to preserve active cell behavior
-      try { this.#focusLogicalCell(anchor.r, anchor.c, { preventScroll: true }); } catch {}
-    }, true);
-    // Fill handle drag: global move/up listeners
-    this._fillMove = this._fillMove || ((e) => this.#onFillMove(e));
-    this._fillUp = this._fillUp || ((e) => this.#onFillUp(e));
-    window.addEventListener('pointermove', this._fillMove, true);
-    window.addEventListener('pointerup', this._fillUp, true);
-    // Clear rectangle selection on Tab/Arrows/Escape
-    this.shadowRoot.addEventListener('keydown', (e) => {
-      if (!this.state.selectionRect) return;
-      // Clear on Tab always; on Arrows only if Shift n'est pas enfoncé (Shift+Arrows gère l'extension)
-      if (e.key === 'Tab' || ((e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey)) {
-        this.#clearSelectionOverlay();
-      }
-      if (e.key === 'Escape') {
-        // Cancel a running fill drag (no change)
-        if (this.state.fillSelecting) {
-          e.preventDefault(); e.stopPropagation();
-          this.state.fillSelecting = false;
-          this.state.fillCorner = null;
-          this.state.fillTargetRect = null;
-          try { this.$?.root?.classList?.remove('dragging'); } catch {}
-          // Restore overlay to original selection
-          this.#updateSelectionOverlay();
-          return;
-        }
-        // Clear selection and blur current focused cell (only when grid has focus)
-        this.#clearSelectionOverlay();
-        try {
-          const ae = this.shadowRoot.activeElement;
-          if (ae && this.$?.root?.contains?.(ae) && typeof ae.blur === 'function') {
-            ae.blur();
-          }
-        } catch {}
-      }
-    }, true);
-    // Keyboard rectangle selection: Shift + Arrow keys to extend from anchor
-    this.shadowRoot.addEventListener('keydown', (e) => {
-      if (!e.shiftKey) return;
-      if (this.state.editing) return; // editors handle their own keys
-      const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown';
-      if (!isArrow) return;
-      e.preventDefault(); e.stopPropagation();
-      // Determine anchor { r, c }
-      const rows = this.dataController.getRows?.() || [];
-      const cols = this.#getOrderedColumns() || [];
-      if (!rows.length || !cols.length) return;
-      const selectionCol = this.#shouldRenderSelectionColumn();
-      const caretCol = this.#shouldRenderDetailCaretColumn();
-      const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-      let anchor = this.state.rangeAnchor;
-      // If no selection yet, start from focused cell
-      if (!this.state.selectionRect) {
-        let logical = null;
-        try {
-          const ae = this.shadowRoot.activeElement;
-          const cellEl = ae?.closest?.('.grid-cell');
-          logical = this.#logicalCellFromCellElement(cellEl);
-          if (!logical && this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.rowIndex) && Number.isFinite(this.state.logicalFocus.colIndex)) {
-            logical = { r: this.state.logicalFocus.rowIndex, c: this.state.logicalFocus.colIndex - base };
-          }
-        } catch {}
-        const r = Math.max(0, Math.min(rows.length - 1, logical?.r ?? 0));
-        const c = Math.max(0, Math.min(cols.length - 1, logical?.c ?? 0));
-        this.state.selectionRect = { r1: r, c1: c, r2: r, c2: c };
-        anchor = { r, c };
-        this.state.rangeAnchor = anchor;
-      }
-      // With an existing selection, ensure we have an anchor; default to top-left
-      if (!anchor && this.state.selectionRect) {
-        const nr = this.#normalizeRect(this.state.selectionRect);
-        anchor = { r: nr.r1, c: nr.c1 };
-        this.state.rangeAnchor = { ...anchor };
-      }
-      if (!anchor) return;
-      const nr = this.#normalizeRect(this.state.selectionRect);
-      // Determine current end corner opposite to anchor
-      let end = { r: nr.r2, c: nr.c2 };
-      const anchorIsTopLeft = (anchor.r === nr.r1 && anchor.c === nr.c1);
-      const anchorIsBottomRight = (anchor.r === nr.r2 && anchor.c === nr.c2);
-      if (anchorIsBottomRight) {
-        end = { r: nr.r1, c: nr.c1 };
-      } else if (!anchorIsTopLeft) {
-        // If anchor is not exactly a corner (rare), treat top-left as anchor fallback
-        this.state.rangeAnchor = { r: nr.r1, c: nr.c1 };
-      }
-      // Move end by one cell in the arrow direction
-      if (e.key === 'ArrowRight') end.c += 1;
-      if (e.key === 'ArrowLeft') end.c -= 1;
-      if (e.key === 'ArrowDown') end.r += 1;
-      if (e.key === 'ArrowUp') end.r -= 1;
-      // Clamp to bounds
-      end.r = Math.max(0, Math.min(rows.length - 1, end.r));
-      end.c = Math.max(0, Math.min(cols.length - 1, end.c));
-      // Update rectangle and overlay
-      this.state.selectionRect = this.#normalizeRect({ r1: this.state.rangeAnchor.r, c1: this.state.rangeAnchor.c, r2: end.r, c2: end.c });
-      this.#updateSelectionOverlay();
-    }, true);
-    // Escape on single cell (not editing, no rectangle): blur the focused cell
-    this.shadowRoot.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      if (this.state.editing) return; // handled by editors
-      if (this.state.selectionRect) return; // handled above
-      try {
-        const ae = this.shadowRoot.activeElement;
-        if (ae && this.$?.root?.contains?.(ae) && typeof ae.blur === 'function') {
-          ae.blur();
-        }
-      } catch {}
-    }, true);
-    // Undo/Redo hotkeys (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y)
-    const hotkeyHandler = (e) => {
-      const editCfg = this.configManager.get().edit || {};
-      const undoCfg = editCfg.undo || {};
-      const hotkeys = undoCfg.hotkeys !== false;
-      const managed = editCfg.mode !== 'controlled';
-      if (!managed || !undoCfg.enabled || !hotkeys) return;
-      // Ignore if typing inside an active editor (let the input handle its own undo)
-      const ae = this.shadowRoot.activeElement;
-      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest?.('.grid-cell.editing'))) {
-        return;
-      }
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
-      const k = e.key.toLowerCase();
-      // Undo: Cmd/Ctrl + Z (no Shift)
-      if (k === 'z' && !e.shiftKey) {
-        e.preventDefault(); e.stopPropagation();
-        this.undo?.();
-        return;
-      }
-      // Redo:
-      // - macOS: Cmd+Shift+Z only (avoid Cmd+Y which est réservé au navigateur)
-      // - Windows/Linux: Ctrl+Y or Ctrl+Shift+Z
-      const isMac = navigator.platform?.toLowerCase?.().includes('mac') || navigator.userAgent?.toLowerCase?.().includes('mac');
-      if ( (k === 'z' && e.shiftKey) || (!isMac && k === 'y') ) {
-        e.preventDefault(); e.stopPropagation();
-        this.redo?.();
-        return;
-      }
-    };
-    this._undoRedoHotkeys = this._undoRedoHotkeys || hotkeyHandler;
-    // Attach at both shadowRoot and window to be resilient to focus retargeting
-    this.shadowRoot.addEventListener('keydown', this._undoRedoHotkeys, true);
-    window.addEventListener('keydown', this._undoRedoHotkeys, true);
-    // Copy/Cut from rectangle selection (TSV)
-    this.shadowRoot.addEventListener('copy', (e) => {
-      if (!this.state.selectionRect) return;
-      if (this.shadowRoot?.activeElement?.closest?.('.grid-cell.editing')) return;
-      const text = this.#buildTSVFromSelectionRect();
-      if (!text) return;
-      try {
-        e.clipboardData?.setData('text/plain', text);
-        e.preventDefault();
-      } catch {}
-    }, true);
-    this.shadowRoot.addEventListener('cut', (e) => {
-      if (!this.state.selectionRect) return;
-      if (this.shadowRoot?.activeElement?.closest?.('.grid-cell.editing')) return;
-      const text = this.#buildTSVFromSelectionRect();
-      if (!text) return;
-      try {
-        e.clipboardData?.setData('text/plain', text);
-        e.preventDefault();
-      } catch {}
-      // Batch clear selection cells (managed edit), respect editability
-      const rows = this.dataController.getRows?.() || [];
-      const dataCols = this.#getOrderedColumns() || [];
-      const { r1, c1, r2, c2 } = this.state.selectionRect;
-      const rmin = Math.max(0, Math.min(r1, r2));
-      const rmax = Math.min(rows.length - 1, Math.max(r1, r2));
-      const cmin = Math.max(0, Math.min(c1, c2));
-      const cmax = Math.min(dataCols.length - 1, Math.max(c1, c2));
-      const items = [];
-      for (let r = rmin; r <= rmax; r += 1) {
-        const row = rows[r];
-        for (let c = cmin; c <= cmax; c += 1) {
-          const column = dataCols[c];
-          if (!this.#isCellEditable(column)) continue;
-          const field = column.field;
-          const oldValue = row?.[field];
-          const key = this.selectionController.getKey?.(row);
-          const originalIndex = row?.__originalIndex ?? r;
-          items.push({ key, field, oldValue, newValue: '', originalIndex });
-        }
-      }
-      // Apply all changes with historyApplying to avoid per-cell stacking
-      this.state.historyApplying = true;
-      try {
-        for (const it of items) {
-          // find current row index
-          let rowIndex = -1;
-          const curRows = this.dataController.getRows?.() || [];
-          for (let i = 0; i < curRows.length; i += 1) {
-            if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
-          }
-          if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
-            rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
-          }
-          if (rowIndex === -1) continue;
-          this.dataController.updateCell(rowIndex, it.field, it.newValue);
-          this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
-        }
-      } finally {
-        this.state.historyApplying = false;
-      }
-      // Push batch entry into timeline and truncate future
-      if (!Array.isArray(this.state.history)) this.state.history = [];
-      this.state.history = this.state.history.slice(0, this.state.historyPtr);
-      this.state.history.push({ type: 'batch', items });
-      this.state.historyPtr += 1;
-      this.repaint();
-    }, true);
-    // Delete clears selection (batch) or single focused cell (no editor active)
-    this.shadowRoot.addEventListener('keydown', (e) => {
-      // macOS keyboards envoient souvent 'Backspace' pour la touche suppression
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      const ae = this.shadowRoot.activeElement;
-      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest?.('.grid-cell.editing'))) {
-        return;
-      }
-      const rows = this.dataController.getRows?.() || [];
-      const dataCols = this.#getOrderedColumns?.() || [];
-      if (!rows.length || !dataCols.length) return;
-      e.preventDefault(); e.stopPropagation();
-      // Batch clear when a rectangle selection is active
-      if (this.state.selectionRect) {
-        const { r1, c1, r2, c2 } = this.state.selectionRect;
-        const rmin = Math.max(0, Math.min(r1, r2));
-        const rmax = Math.min(rows.length - 1, Math.max(r1, r2));
-        const cmin = Math.max(0, Math.min(c1, c2));
-        const cmax = Math.min(dataCols.length - 1, Math.max(c1, c2));
-        const items = [];
-        for (let r = rmin; r <= rmax; r += 1) {
-          const row = rows[r];
-          for (let c = cmin; c <= cmax; c += 1) {
-            const column = dataCols[c];
-            if (!this.#isCellEditable?.(column)) continue;
-            const field = column.field;
-            const oldValue = row?.[field];
-            if (oldValue == null || oldValue === '') continue;
-            const key = this.selectionController.getKey?.(row);
-            const originalIndex = row?.__originalIndex ?? r;
-            items.push({ key, field, oldValue, newValue: '', originalIndex });
-          }
-        }
-        if (!items.length) return;
-        this.state.historyApplying = true;
-        try {
-          for (const it of items) {
-            let rowIndex = -1;
-            const curRows = this.dataController.getRows?.() || [];
-            for (let i = 0; i < curRows.length; i += 1) {
-              if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
-            }
-            if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
-              rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
-            }
-            if (rowIndex === -1) continue;
-            this.dataController.updateCell(rowIndex, it.field, it.newValue);
-            this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
-          }
-        } finally {
-          this.state.historyApplying = false;
-        }
-        if (!Array.isArray(this.state.history)) this.state.history = [];
-        this.state.history = this.state.history.slice(0, this.state.historyPtr);
-        this.state.history.push({ type: 'batch', items });
-        this.state.historyPtr += 1;
-        this.repaint();
-        return;
-      }
-      // Otherwise, clear single focused cell using the managed commit path
-      try {
-        let cellEl = ae?.closest?.('.grid-cell');
-        let rowIndex = -1;
-        let field = null;
-        if (cellEl) {
-          const rowEl = cellEl?.closest?.('.grid-row');
-          const rAttr = rowEl?.getAttribute('aria-rowindex');
-          rowIndex = rAttr ? (Number(rAttr) - 1) : -1;
-          field = cellEl?.dataset?.field || null;
-        }
-        // Fallback: derive from logicalFocus when the DOM cell is not directly focused
-        if ((!cellEl || !field || rowIndex < 0) && this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.rowIndex) && Number.isFinite(this.state.logicalFocus.colIndex)) {
-          rowIndex = this.state.logicalFocus.rowIndex;
-          const selectionCol = this.#shouldRenderSelectionColumn();
-          const caretCol = this.#shouldRenderDetailCaretColumn();
-          const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-          const dataColIndex = this.state.logicalFocus.colIndex - base;
-          const cols = this.#getOrderedColumns?.() || [];
-          const column = cols[dataColIndex];
-          field = column?.field || null;
-        }
-        if (!field || rowIndex < 0) return;
-        const column = (this.configManager.getColumns?.() || []).find(c => c.field === field);
-        if (!this.#isCellEditable?.(column)) return;
-        const beforeRow = this.dataController.getRow?.(rowIndex);
-        const beforeValue = beforeRow ? beforeRow[field] : undefined;
-        if (beforeValue == null || beforeValue === '') return;
-        this.#commitEdit(rowIndex, field, '');
-      } catch {}
-    }, true);
-    // Mark user-driven scroll to relax auto scroll-into-view during manual scrolling
-    this.state.userScrollUntil = 0;
-    this.state.lastNavUntil = 0;
-    const markUserScroll = () => { this.state.userScrollUntil = Date.now() + 400; };
-    const sc = this.$?.scroll;
-    ['wheel', 'touchstart', 'pointerdown', 'mousedown'].forEach((ev) => {
-      sc?.addEventListener?.(ev, markUserScroll, { passive: true });
-    });
-    // Ensure any focused cell/row is visible (also for programmatic focus from outside)
-    this.shadowRoot.addEventListener('focusin', (event) => {
-      // Keep logical focus up to date for single-cell operations (Delete/Backspace)
-      try { this.#rememberFocus(); } catch {}
-      const target = event.target;
-      if (!target) return;
-      const cell = target.closest?.('.grid-cell');
-      if (cell) {
-        if (!this.#isUserScrolling()) this.#scrollCellIntoView(cell);
-        return;
-      }
-      const row = target.closest?.('.grid-row');
-      if (row) {
-        if (!this.#isUserScrolling()) this.#scrollRowIntoView(row);
-      }
-    });
-    // Global key capture: enable arrow navigation from selection checkboxes as well
-    this.boundGlobalKeydown = this.boundGlobalKeydown || ((e) => {
-      const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
-      const sel = target.closest?.('.selection-cell');
-      if (!sel) return;
-      const rowEl = sel.closest?.('.grid-row');
-      if (!rowEl || !sel) return;
-      const handleHorizontal = (delta) => {
-        const current = Number(sel.dataset.colindex || '1');
-        const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-        const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-        let targetIndex = current + delta;
-        let targetRow = rowEl;
-        if (targetIndex < 1) {
-          targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-          targetIndex = lastIndex;
-        } else if (targetIndex > lastIndex) {
-          targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-          targetIndex = 1;
-        }
-        const containerRow = targetRow || rowEl;
-        let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-        if (next && next.classList.contains('detail-column')) {
-          let idx = targetIndex + delta;
-          const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-          const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-          if (idx < 1 || idx > last2) {
-            const altRow = delta > 0
-              ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-              : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-            next = altRow?.querySelector?.(`[data-colindex="${delta > 0 ? 1 : last2}"]`) || null;
-          } else {
-            next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-          }
-        }
-        if (next) {
-          e.preventDefault();
-          e.stopPropagation();
-          next.focus();
-          this.#scrollCellIntoView(next);
-          return true;
-        }
-        return false;
-      };
-      const handleVertical = (down) => {
-        const current = Number(sel.dataset.colindex || '1');
-        const sibling = down ? rowEl.nextElementSibling : rowEl.previousElementSibling;
-        if (sibling && sibling.classList.contains('grid-row')) {
-          let next = sibling.querySelector?.(`[data-colindex="${current}"]`);
-          if (next && next.classList.contains('detail-column')) {
-            const cells2 = Array.from(sibling.querySelectorAll('[data-colindex]'));
-            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            next = sibling.querySelector?.('[data-colindex="2"]') || sibling.querySelector?.(`[data-colindex="${Math.min(last2, 2)}"]`);
-          }
-          if (next) {
-            e.preventDefault();
-            e.stopPropagation();
-            next.focus();
-            this.#scrollCellIntoView(next);
-            return true;
-          }
-        }
-        return false;
-      };
-      if (e.key === 'ArrowLeft') { handleHorizontal(-1); return; }
-      if (e.key === 'ArrowRight') { handleHorizontal(1); return; }
-      if (e.key === 'ArrowUp') { handleVertical(false); return; }
-      if (e.key === 'ArrowDown') { handleVertical(true); return; }
-    });
-    this.shadowRoot.addEventListener('keydown', this.boundGlobalKeydown, true);
-  // Clipboard: basic multi-cell paste (TSV/CSV) starting at focused cell
-  this.shadowRoot.addEventListener('paste', (event) => {
-    const cfg = this.configManager.get();
-    if (cfg.clipboard?.enabled === false) return;
-    // Let active editors handle their own paste
-    const active = this.shadowRoot.activeElement;
-    if (active && active.closest?.('.grid-cell.editing')) return;
-    // Require a focused cell to anchor paste
-    const cell = active?.closest?.('.grid-cell');
-    if (!cell) return;
-    const rowEl = cell.closest?.('.grid-row');
-    if (!rowEl) return;
-    const rowIndexAttr = rowEl.getAttribute('aria-rowindex');
-    const colIndexAttr = cell.getAttribute('data-colindex');
-    const anchorRow = rowIndexAttr ? Number(rowIndexAttr) - 1 : NaN;
-    const anchorCol = colIndexAttr ? Number(colIndexAttr) : NaN;
-    if (!Number.isFinite(anchorRow) || !Number.isFinite(anchorCol)) return;
-    const text = event.clipboardData?.getData?.('text/plain');
-    if (!text) return;
-    event.preventDefault();
-    // Normalize content:
-    // - unify line breaks
-    // - accept escaped \t (from samples) by converting to real tabs if no actual tabs present
-    let normalized = text.replace(/\r/g, '\n');
-    if (!normalized.includes('\t') && /\\t/.test(normalized)) {
-      normalized = normalized.replace(/\\t/g, '\t');
-    }
-    // Parse into matrix (prefer TSV)
-    const lines = normalized.split('\n');
-    if (lines.length && lines[lines.length - 1] === '') lines.pop();
-    const detectDelim = (s) => (s.includes('\t') ? '\t' : (s.includes(';') ? ';' : (s.includes(',') ? ',' : '\t')));
-    const delim = lines.length ? detectDelim(lines[0]) : '\t';
-    const matrix = lines.map((l) => l.split(delim));
-    const rows = this.dataController.getRows?.() || [];
-    const selectionEnabled = this.#shouldRenderSelectionColumn();
-    const caretCol = this.#shouldRenderDetailCaretColumn();
-    const dataCols = this.#getOrderedColumns() || [];
-    const baseIndex = 1 + (selectionEnabled ? 1 : 0) + (caretCol ? 1 : 0);
-    // Apply values cell-by-cell via managed commit
-    for (let i = 0; i < matrix.length; i += 1) {
-      const r = anchorRow + i;
-      if (r < 0 || r >= rows.length) break;
-      const values = matrix[i];
-      for (let j = 0; j < values.length; j += 1) {
-        const colIndex = anchorCol + j;
-        if (colIndex < baseIndex) continue; // skip into selection/caret columns
-        const dataColPos = colIndex - baseIndex;
-        if (dataColPos < 0 || dataColPos >= dataCols.length) break;
-        const column = dataCols[dataColPos];
-        if (!this.#isCellEditable(column)) continue;
-        const field = column.field;
-        const newValue = values[j];
-        this.#commitEdit(r, field, newValue);
-      }
-    }
-  }, true);
-    // Undo/Redo stacks (managed mode)
-    this.state.undoStack = [];
-    this.state.redoStack = [];
-    this.state.historyApplying = false;
-  }
-  /**
-   * State persistence: wire events and timers.
-   * @private
-   */
-  #bindStatePersistence() {
-    this.statePersistTimer = null;
-    const schedule = (changed) => this.#scheduleStateSave(changed);
-    // Columns / structure
-    this.addEventListener('columns-model-change', () => schedule(new Set(['columns'])));
-    this.addEventListener('column-visibility-change', () => schedule(new Set(['columns'])));
-    this.addEventListener('column-order-change', () => schedule(new Set(['columns'])));
-    this.addEventListener('column-pin-change', () => schedule(new Set(['columns'])));
-    // Filters
-    this.addEventListener('filter-apply', () => schedule(new Set(['filters'])));
-    this.addEventListener('filter-clear', () => schedule(new Set(['filters'])));
-    this.addEventListener('filter-preset-loaded', () => schedule(new Set(['filters'])));
-    // Sorting
-    this.addEventListener('sort-change', () => schedule(new Set(['sorting'])));
-    this.addEventListener('sort-request', () => schedule(new Set(['sorting']))); // allow controlled to persist intent if desired
-    // Grouping / Detail
-    this.addEventListener('group-expandedkeys-change', () => schedule(new Set(['grouping'])));
-    this.addEventListener('detail-openkeys-change', () => schedule(new Set(['detail'])));
-    // Selection
-    this.addEventListener('selection-changed', () => schedule(new Set(['selection'])));
-    // Pagination (approximate: listen to repaint from controller toggle)
-    // Consumers may also call saveState() explicitly after pagination changes.
-  }
-
-  /**
-   * Returns a filtered snapshot according to include/exclude in config.state.
-   * @private
-   */
-  #computeSnapshot() {
-    const snapshot = this.getState();
-    const cfg = this.configManager.get().state || {};
-    const include = Array.isArray(cfg.include) ? new Set(cfg.include) : null;
-    const exclude = Array.isArray(cfg.exclude) ? new Set(cfg.exclude) : null;
-    const sections = [
-      'columns',
-      'columnOrder',
-      'sorting',
-      'filters',
-      'grouping',
-      'detail',
-      'pagination',
-      'selection'
-    ];
-    const out = {};
-    sections.forEach((key) => {
-      const sectionName = key === 'columnOrder' ? 'columns' : key;
-      if (exclude && exclude.has(sectionName)) return;
-      if (include && !include.has(sectionName)) return;
-      out[key] = snapshot[key];
-    });
-    return out;
-  }
-
-  /**
-   * Schedules (debounced) a state save if persistence is enabled.
-   * Emits a 'state-change' event immediately with the filtered snapshot.
-   * @param {Set<string>} changed
-   * @private
-   */
-  #scheduleStateSave(changed = new Set()) {
-    const stCfg = this.configManager.get().state || {};
-    const persist = stCfg.persist === true;
-    const debounceMs = typeof stCfg.debounceMs === 'number' ? Math.max(0, stCfg.debounceMs) : 250;
-    const snapshot = this.#computeSnapshot();
-    this.#emit('state-change', { snapshot, changed });
-    if (!persist) return;
-    if (this.statePersistTimer) {
-      clearTimeout(this.statePersistTimer);
-      this.statePersistTimer = null;
-    }
-    this.statePersistTimer = setTimeout(() => {
-      this.statePersistTimer = null;
-      this.saveState().catch?.(() => {});
-    }, debounceMs);
-  }
-
-  /**
-   * Forces a state save according to the configured storage.
-   * Emits 'state-save' before writing.
-   */
-  async saveState({ key } = {}) {
-    const stCfg = this.configManager.get().state || {};
-    const snapshot = this.#computeSnapshot();
-    const storageKey = key || stCfg.key || 'core-grid:state';
-    this.#emit('state-save', { snapshot, key: storageKey });
-    if (stCfg.storage === 'custom' && typeof stCfg.save === 'function') {
-      await Promise.resolve(stCfg.save(snapshot, { key: storageKey }));
-      return;
-    }
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(snapshot));
-    } catch {}
-  }
-
-  /**
-   * Loads state from configured storage and applies it.
-   * Emits 'state-load' after applying.
-   */
-  async loadState({ key } = {}) {
-    const stCfg = this.configManager.get().state || {};
-    const storageKey = key || stCfg.key || 'core-grid:state';
-    let snapshot = null;
-    if (stCfg.storage === 'custom' && typeof stCfg.load === 'function') {
-      try {
-        snapshot = await Promise.resolve(stCfg.load({ key: storageKey }));
-      } catch {
-        snapshot = null;
-      }
-    } else {
-      try {
-        const raw = localStorage.getItem(storageKey);
-        snapshot = raw ? JSON.parse(raw) : null;
-      } catch {
-        snapshot = null;
-      }
-    }
-    if (snapshot && typeof snapshot === 'object') {
-      this.setState(snapshot);
-      this.#emit('state-load', { snapshot, key: storageKey });
-    }
-  }
-
-  /**
-   * Updates state policy at runtime.
-   */
-  setStatePolicy({ include, exclude, debounceMs, key, storage, persist, save, load } = {}) {
-    const next = { ...this.configManager.get().state };
-    if (Array.isArray(include)) next.include = include;
-    if (Array.isArray(exclude)) next.exclude = exclude;
-    if (typeof debounceMs === 'number') next.debounceMs = Math.max(0, debounceMs);
-    if (typeof key === 'string') next.key = key;
-    if (storage === 'local' || storage === 'custom') next.storage = storage;
-    if (typeof persist === 'boolean') next.persist = persist;
-    if (typeof save === 'function') next.save = save;
-    if (typeof load === 'function') next.load = load;
-    this.configManager.update({ state: next });
   }
 
   disconnectedCallback() {
     window.removeEventListener('resize', this.handleWindowResize);
-    if (this._undoRedoHotkeys) {
-      try { this.shadowRoot.removeEventListener('keydown', this._undoRedoHotkeys, true); } catch {}
-      try { window.removeEventListener('keydown', this._undoRedoHotkeys, true); } catch {}
-    }
-  }
-
-  /**
-   * Remembers the currently focused logical cell (rowIndex/colIndex) inside the grid.
-   * Returns null if nothing relevant is focused.
-   * @private
-   */
-  #rememberFocus() {
-    const root = this.shadowRoot;
-    if (!root) return null;
-    const active = root.activeElement || root.querySelector('.grid-root :focus');
-    if (!active) return null;
-    const cell = active.closest?.('.grid-cell');
-    const rowEl = (cell ? cell.closest('.grid-row') : active.closest?.('.grid-row'));
-    if (!rowEl) return null;
-    const rowIndexAttr = rowEl.getAttribute('aria-rowindex');
-    const rowIndex = rowIndexAttr ? Number(rowIndexAttr) - 1 : NaN;
-    if (!Number.isFinite(rowIndex)) return null;
-    if (cell) {
-      const colIndex = Number(cell.dataset.colindex || '1');
-      if (Number.isFinite(colIndex)) {
-        const state = { type: 'cell', rowIndex, colIndex };
-        this.state.logicalFocus = state;
-        return state;
-      }
-    }
-    const prevCol = this.state.logicalFocus && Number.isFinite(this.state.logicalFocus.colIndex) ? this.state.logicalFocus.colIndex : undefined;
-    const state = { type: 'row', rowIndex, colIndex: prevCol };
-    this.state.logicalFocus = state;
-    return state;
-  }
-
-  /**
-   * Returns the current .grid-cell under the pointer (clientX/clientY), robust against event target drift.
-   * Falls back to composedPath when elementFromPoint is unavailable.
-   * @private
-   */
-  #cellFromPointerEvent(e) {
-    try {
-      const el = this.shadowRoot?.elementFromPoint?.(e.clientX, e.clientY);
-      const cell = el && (el.closest ? el.closest('.grid-cell') : null);
-      if (cell && this.$?.virtual?.contains?.(cell)) return cell;
-    } catch {}
-    const path = e.composedPath ? e.composedPath() : [];
-    const cellFromPath = path.find((n) => n instanceof Element && n.classList?.contains?.('grid-cell'));
-    if (cellFromPath && this.$?.virtual?.contains?.(cellFromPath)) return cellFromPath;
-    if (e.target instanceof Element) {
-      const alt = e.target.closest?.('.grid-cell');
-      if (alt && this.$?.virtual?.contains?.(alt)) return alt;
-    }
-    return null;
-  }
-
-  /**
-   * Compute logical position { r, c } from pointer coordinates.
-   * Row is computed arithmétique sur la scroller (élimine les décalages Y),
-   * Colonne via elementFromPoint (data-colindex), fallback = ancre colonne.
-   * @private
-   */
-  #logicalPosFromPointer(e) {
-    const sc = this.$?.scroll;
-    const rowsRoot = this.$?.virtual || this.shadowRoot.querySelector('.grid-rows');
-    const start = this.state.virtualRange?.startIndex ?? 0;
-    const rows = this.dataController.getRows?.() || [];
-    const total = rows.length;
-    if (!sc || !rowsRoot || total <= 0) return null;
-    try {
-      // 1) Hit-test exact pour obtenir la row via elementFromPoint
-      const el = this.shadowRoot?.elementFromPoint?.(e.clientX, e.clientY);
-      const rowEl = el && (el.closest ? el.closest('.grid-row') : null);
-      const cellEl = el && (el.closest ? el.closest('.grid-cell') : null);
-      const selectionCol = this.#shouldRenderSelectionColumn();
-      const caretCol = this.#shouldRenderDetailCaretColumn();
-      const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-      let r = NaN;
-      let c = NaN;
-      if (rowEl) {
-        const idxAttr = rowEl.getAttribute('aria-rowindex');
-        const idx = idxAttr ? Number(idxAttr) - 1 : NaN;
-        if (Number.isFinite(idx)) r = Math.max(0, Math.min(total - 1, idx));
-      }
-      if (cellEl) {
-        const colIdx = Number(cellEl.getAttribute('data-colindex') || '0');
-        c = colIdx - base;
-      }
-      // 2) Fallback robustes si l’un des deux manque
-      if (!Number.isFinite(c) || c < 0) c = this.state.rangeAnchor?.c ?? 0;
-      if (!Number.isFinite(r)) {
-        // calcule r à partir de la première ligne rendue + hauteur mesurée pour éviter tout biais
-        const firstRendered = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${start + 1}"]`);
-        const firstTop = firstRendered ? firstRendered.getBoundingClientRect().top : sc.getBoundingClientRect().top;
-        const rowH = firstRendered ? firstRendered.getBoundingClientRect().height : (this.configManager.get().rowHeight || 36);
-        const vIdx = Math.floor((e.clientY - firstTop) / Math.max(1, rowH));
-        r = Math.max(0, Math.min(total - 1, start + vIdx));
-      }
-      return { r, c };
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Convert a cell element to logical indices { r, c } (data column index excluding selection/caret columns).
-   * Returns null if not a data cell.
-   * @private
-   */
-  #logicalCellFromCellElement(cell) {
-    if (!(cell instanceof Element)) return null;
-    const rowEl = cell.closest?.('.grid-row');
-    const rAttr = rowEl?.getAttribute('aria-rowindex');
-    const r = rAttr ? Number(rAttr) - 1 : NaN;
-    const selectionCol = this.#shouldRenderSelectionColumn();
-    const caretCol = this.#shouldRenderDetailCaretColumn();
-    const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-    const c = Number(cell.getAttribute('data-colindex') || '0') - base;
-    if (!Number.isFinite(r) || !Number.isFinite(c) || c < 0) return null;
-    return { r, c };
-  }
-
-  /**
-   * Draw/update rectangle selection overlay from this.state.selectionRect.
-   * Uses first/last visible cells’ bounding rects; if out of view, silently no-op.
-   * @private
-   */
-  #updateSelectionOverlay() {
-    // When in fill mode, render the live extended rectangle; otherwise use current selection
-    const rect = this.state.fillSelecting && this.state.fillTargetRect
-      ? this.state.fillTargetRect
-      : this.state.selectionRect;
-    const popovers = this.$?.popovers || this.shadowRoot.querySelector('.grid-popovers');
-    if (!rect || !popovers) { this.#hideSelectionOverlay(); return; }
-    const rowsRoot = this.$?.virtual || this.shadowRoot.querySelector('.grid-rows');
-    const sc = this.$?.scroll;
-    const rootEl = this.$?.root || this.shadowRoot.querySelector('.grid-root');
-    if (!rowsRoot || !sc || !rootEl) return;
-    const selectionCol = this.#shouldRenderSelectionColumn();
-    const caretCol = this.#shouldRenderDetailCaretColumn();
-    const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-    const rmin = Math.min(rect.r1, rect.r2);
-    const rmax = Math.max(rect.r1, rect.r2);
-    const cmin = Math.min(rect.c1, rect.c2);
-    const cmax = Math.max(rect.c1, rect.c2);
-    // Anchor rows: pick first and last VISIBLE rows within [rmin..rmax]
-    let aRow = null;
-    for (let r = rmin; r <= rmax; r += 1) {
-      const el = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${r + 1}"]`);
-      if (el) { aRow = el; break; }
-    }
-    let bRow = null;
-    for (let r = rmax; r >= rmin; r -= 1) {
-      const el = rowsRoot.querySelector?.(`.grid-row[aria-rowindex="${r + 1}"]`);
-      if (el) { bRow = el; break; }
-    }
-    if (!aRow || !bRow) { this.#hideSelectionOverlay(); return; }
-    const aRowIndex = Number(aRow.getAttribute('aria-rowindex')) - 1;
-    const bRowIndex = Number(bRow.getAttribute('aria-rowindex')) - 1;
-    // Anchor cells: pick first visible cell in row for left, last visible for right
-    let a = null;
-    for (let c = cmin; c <= cmax; c += 1) {
-      const el = aRow.querySelector?.(`[data-colindex="${base + c}"]`);
-      if (el) { a = el; break; }
-    }
-    let b = null;
-    for (let c = cmax; c >= cmin; c -= 1) {
-      const el = bRow.querySelector?.(`[data-colindex="${base + c}"]`);
-      if (el) { b = el; break; }
-    }
-    if (!(a && b)) { this.#hideSelectionOverlay(); return; }
-    const rootRect = rootEl.getBoundingClientRect();
-    const ra = a.getBoundingClientRect();
-    const rb = b.getBoundingClientRect();
-    // Position overlay relative to grid root
-    let left = Math.min(ra.left, rb.left) - rootRect.left;
-    let top = Math.min(ra.top, rb.top) - rootRect.top;
-    let right = Math.max(ra.right, rb.right) - rootRect.left;
-    let bottom = Math.max(ra.bottom, rb.bottom) - rootRect.top;
-    // Clamp vertically within the scroll viewport so it never covers the header
-    const scrollRect = sc.getBoundingClientRect();
-    const clipTop = scrollRect.top - rootRect.top;
-    const clipBottom = scrollRect.bottom - rootRect.top;
-    // Determine logical extension beyond viewport by indices (robust to pixel rounding)
-    const extendsUp = aRowIndex > rmin;
-    const extendsDown = bRowIndex < rmax;
-    top = Math.max(top, clipTop);
-    bottom = Math.min(bottom, clipBottom);
-    // If completely out of view after clamping, hide
-    if (bottom <= top || right <= left) { this.#hideSelectionOverlay(); return; }
-    let ov = this.state.rangeOverlayEl;
-    if (!ov) {
-      ov = document.createElement('div');
-      ov.className = 'range-overlay';
-      popovers.appendChild(ov);
-      this.state.rangeOverlayEl = ov;
-    }
-    ov.style.left = `${left}px`;
-    ov.style.top = `${top}px`;
-    ov.style.width = `${Math.max(0, right - left)}px`;
-    ov.style.height = `${Math.max(0, bottom - top)}px`;
-    // Ensure handles can render slightly outside the box (for -4px/+4px offsets)
-    ov.style.overflow = 'visible';
-    // Hide top/bottom borders when the selection extends beyond the viewport
-    ov.style.borderTopWidth = extendsUp ? '0px' : '';
-    ov.style.borderBottomWidth = extendsDown ? '0px' : '';
-    // Separate handles managed at popovers root (absolute to root)
-    const pop = this.$?.popovers || this.shadowRoot.querySelector('.grid-popovers');
-    if (pop) {
-      if (!this.state.rangeHandleTL) {
-        const h = document.createElement('div');
-        h.className = 'range-handle';
-        h.dataset.corner = 'tl';
-        h.setAttribute('draggable', 'false');
-        h.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'tl'), { capture: true });
-        pop.appendChild(h);
-        this.state.rangeHandleTL = h;
-      }
-      if (!this.state.rangeHandleBR) {
-        const h = document.createElement('div');
-        h.className = 'range-handle';
-        h.dataset.corner = 'br';
-        h.setAttribute('draggable', 'false');
-        h.addEventListener('pointerdown', (e) => this.#beginFillDrag(e, 'br'), { capture: true });
-        pop.appendChild(h);
-        this.state.rangeHandleBR = h;
-      }
-      const htl = this.state.rangeHandleTL;
-      const hbr = this.state.rangeHandleBR;
-      const applyBase = (el) => {
-        el.style.position = 'absolute';
-        el.style.width = '8px';
-        el.style.height = '8px';
-        el.style.background = 'var(--core-grid-accent)';
-        el.style.boxShadow = '0 0 0 2px #fff';
-        el.style.borderRadius = '2px';
-        el.style.pointerEvents = 'auto';
-        el.style.zIndex = '999';
-        el.style.display = 'block';
-      };
-      applyBase(htl); applyBase(hbr);
-      // Absolute corner positions (affordance offset)
-      const tlLeft = left - 4;
-      const tlTop  = top  - 4;
-      const brLeft = right - 4;
-      const brTop  = bottom - 4;
-      htl.style.left = `${tlLeft}px`;
-      htl.style.top  = `${tlTop}px`;
-      hbr.style.left = `${brLeft}px`;
-      hbr.style.top  = `${brTop}px`;
-      // Visibility per spec (mise à jour):
-      // - TL cachée si la ligne top sort par le haut (extendsUp)
-      // - BR cachée si la ligne bottom sort par le bas (extendsDown)
-      // - Contrôle horizontal conservé (zones pinnées)
-      let clipLeft = scrollRect.left - rootRect.left;
-      let clipRight = scrollRect.right - rootRect.left;
-      try {
-        const cs = getComputedStyle(this.$?.root);
-        const pinL = parseFloat((cs.getPropertyValue('--core-grid-pinned-left-width') || '0').replace('px','')) || 0;
-        const pinR = parseFloat((cs.getPropertyValue('--core-grid-pinned-right-width') || '0').replace('px','')) || 0;
-        clipLeft += pinL;
-        clipRight -= pinR;
-      } catch {}
-      const eps = 0.5;
-      const tlHorizOk = left >= (clipLeft - eps) && left <= (clipRight + eps);
-      const brHorizOk = right >= (clipLeft - eps) && right <= (clipRight + eps);
-      // TL visible tant que son bord haut n’est pas collé au viewport haut
-      // BR visible tant que son bord bas n’est pas collé au viewport bas
-      const tlVisible = (top > (clipTop + eps)) && tlHorizOk;
-      const brVisible = (bottom < (clipBottom - eps)) && brHorizOk;
-      htl.style.display = tlVisible ? 'block' : 'none';
-      hbr.style.display = brVisible ? 'block' : 'none';
-    }
-  }
-
-  /**
-   * Clear overlay and logical rectangle selection.
-   * @private
-   */
-  #clearSelectionOverlay() {
-    this.state.selectionRect = null;
-    this.state.rangePending = false;
-    this.state.rangeSelecting = false;
-    this.state.rangeAnchor = null;
-    // Cancel any fill drag
-    this.state.fillSelecting = false;
-    this.state.fillCorner = null;
-    this.state.fillSourceRect = null;
-    this.state.fillTargetRect = null;
-    try { this.$?.root?.classList?.remove('dragging'); } catch {}
-    if (this.state.rangeOverlayEl) { this.state.rangeOverlayEl.remove(); this.state.rangeOverlayEl = null; }
-    if (this.state.rangeHandleTL) { this.state.rangeHandleTL.remove(); this.state.rangeHandleTL = null; }
-    if (this.state.rangeHandleBR) { this.state.rangeHandleBR.remove(); this.state.rangeHandleBR = null; }
-  }
-
-  /**
-   * Removes the visual overlay only (keeps logical selection),
-   * used when selection goes out of the virtualized viewport.
-   * @private
-   */
-  #hideSelectionOverlay() {
-    if (this.state.rangeOverlayEl) {
-      this.state.rangeOverlayEl.remove();
-      this.state.rangeOverlayEl = null;
-    }
-    if (this.state.rangeHandleTL) { this.state.rangeHandleTL.remove(); this.state.rangeHandleTL = null; }
-    if (this.state.rangeHandleBR) { this.state.rangeHandleBR.remove(); this.state.rangeHandleBR = null; }
-  }
-
-  /**
-   * Builds TSV text from the current selectionRect. Returns '' if invalid.
-   * @private
-   */
-  #buildTSVFromSelectionRect() {
-    const rect = this.state.selectionRect;
-    if (!rect) return '';
-    const rows = this.dataController.getRows?.() || [];
-    const dataCols = this.#getOrderedColumns() || [];
-    if (!rows.length || !dataCols.length) return '';
-    const rmin = Math.max(0, Math.min(rect.r1, rect.r2));
-    const rmax = Math.min(rows.length - 1, Math.max(rect.r1, rect.r2));
-    const cmin = Math.max(0, Math.min(rect.c1, rect.c2));
-    const cmax = Math.min(dataCols.length - 1, Math.max(rect.c1, rect.c2));
-    if (rmin > rmax || cmin > cmax) return '';
-    const lines = [];
-    for (let r = rmin; r <= rmax; r += 1) {
-      const line = [];
-      for (let c = cmin; c <= cmax; c += 1) {
-        const col = dataCols[c];
-        const value = rows[r]?.[col.field];
-        const s = value == null ? '' : String(value).replace(/\t/g, ' ').replace(/\r?\n/g, ' ');
-        line.push(s);
-      }
-      lines.push(line.join('\t'));
-    }
-    return lines.join('\n');
-  }
-  /**
-   * Begin fill handle drag from a corner.
-   * @param {PointerEvent} e
-   * @param {'tl'|'br'} corner
-   * @private
-   */
-  #beginFillDrag(e, corner) {
-    if (e.button !== 0) return;
-    e.preventDefault(); e.stopPropagation();
-    if (!this.state.selectionRect) return;
-    // Normalize source rectangle
-    const src = this.#normalizeRect(this.state.selectionRect);
-    this.state.fillSelecting = true;
-    this.state.fillCorner = corner === 'tl' ? 'tl' : 'br';
-    this.state.fillSourceRect = { ...src };
-    this.state.fillTargetRect = { ...src };
-    try { this.$?.root?.classList?.add('dragging'); } catch {}
-    this.#updateSelectionOverlay();
-  }
-  /**
-   * Handle pointermove while fillSelecting: updates live target rectangle using pointer location.
-   * @param {PointerEvent} e
-   * @private
-   */
-  #onFillMove(e) {
-    if (!this.state.fillSelecting || !this.state.fillSourceRect) return;
-    const pos = this.#logicalPosFromPointer(e);
-    if (!pos) return;
-    const rows = this.dataController.getRows?.() || [];
-    const cols = this.#getOrderedColumns() || [];
-    const maxR = Math.max(0, rows.length - 1);
-    const maxC = Math.max(0, cols.length - 1);
-    const src = this.state.fillSourceRect;
-    const r = Math.max(0, Math.min(maxR, pos.r));
-    const c = Math.max(0, Math.min(maxC, pos.c));
-    // Extend rectangle from anchor corner
-    let next;
-    if (this.state.fillCorner === 'tl') {
-      next = this.#normalizeRect({ r1: r, c1: c, r2: src.r2, c2: src.c2 });
-    } else {
-      next = this.#normalizeRect({ r1: src.r1, c1: src.c1, r2: r, c2: c });
-    }
-    this.state.fillTargetRect = next;
-    this.#updateSelectionOverlay();
-  }
-  /**
-   * Handle pointerup after a fill drag: only extends the selection rectangle (no data write).
-   * @param {PointerEvent} _e
-   * @private
-   */
-  #onFillUp(_e) {
-    if (!this.state.fillSelecting || !this.state.fillSourceRect || !this.state.fillTargetRect) return;
-    const src = this.#normalizeRect(this.state.fillSourceRect);
-    const trg = this.#normalizeRect(this.state.fillTargetRect);
-    this.state.fillSelecting = false;
-    this.state.fillCorner = null;
-    try { this.$?.root?.classList?.remove('dragging'); } catch {}
-    // Si aucune extension, ne rien changer
-    if (src.r1 === trg.r1 && src.c1 === trg.c1 && src.r2 === trg.r2 && src.c2 === trg.c2) {
-      this.state.fillSourceRect = null;
-      this.state.fillTargetRect = null;
-      this.#updateSelectionOverlay();
-      return;
-    }
-    // Ne pas écrire de données: on se limite à étendre la zone sélectionnée
-    this.state.selectionRect = { ...trg };
-    this.state.fillSourceRect = null;
-    this.state.fillTargetRect = null;
-    this.#updateSelectionOverlay();
-    // Optionally move focus according to selectionRange.activeFocus
-    try {
-      const mode = this.configManager.get()?.selectionRange?.activeFocus || 'anchor';
-      if (mode && mode !== 'anchor') {
-        const target = mode === 'topLeft' ? { r: trg.r1, c: trg.c1 } : { r: trg.r2, c: trg.c2 };
-        this.#focusLogicalCell(target.r, target.c, { preventScroll: true });
-      }
-    } catch {}
-  }
-  /**
-   * Programmatically focus a logical data cell by row/column indices.
-   * Returns true if a focusable cell was found and focused.
-   * @param {number} rowIndex
-   * @param {number} colIndex data column index (excluding selection/caret columns)
-   * @param {{ preventScroll?: boolean }} [opts]
-   * @private
-   */
-  #focusLogicalCell(rowIndex, colIndex, opts = {}) {
-    try {
-      const selectionCol = this.#shouldRenderSelectionColumn();
-      const caretCol = this.#shouldRenderDetailCaretColumn();
-      const base = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-      const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-      const cellNode = rowNode?.querySelector?.(`[data-colindex="${base + colIndex}"]`);
-      if (!cellNode) return false;
-      const preventScroll = opts && opts.preventScroll === true;
-      try { cellNode.focus?.({ preventScroll }); } catch { cellNode.focus?.(); }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  /**
-   * Normalize a rectangle so that r1<=r2 and c1<=c2.
-   * @param {{ r1:number, c1:number, r2:number, c2:number }} rect
-   * @returns {{ r1:number, c1:number, r2:number, c2:number }}
-   * @private
-   */
-  #normalizeRect(rect) {
-    const r1 = Math.min(rect.r1, rect.r2);
-    const r2 = Math.max(rect.r1, rect.r2);
-    const c1 = Math.min(rect.c1, rect.c2);
-    const c2 = Math.max(rect.c1, rect.c2);
-    return { r1, c1, r2, c2 };
-  }
-  /**
-   * Restores focus to the remembered logical cell/row if still present.
-   * @param {{ type: 'cell'|'row', rowIndex: number, colIndex?: number } | null} focusState
-   * @private
-   */
-  #restoreFocus(focusState) {
-    const logical = focusState || this.state.logicalFocus;
-    if (!logical) return;
-    const rows = this.$?.virtual?.querySelectorAll?.('.grid-row');
-    if (!rows || !rows.length) return;
-    const targetRow = Array.from(rows).find(
-      (r) => Number(r.getAttribute('aria-rowindex')) === logical.rowIndex + 1
-    );
-    if (!targetRow) { return; }
-    if (logical.type === 'cell' && Number.isFinite(logical.colIndex)) {
-      const cell = targetRow.querySelector?.(`[data-colindex="${logical.colIndex}"]`);
-      if (cell) {
-        if (this.#isUserScrolling()) {
-          try { cell.focus?.({ preventScroll: true }); } catch { cell.focus?.(); }
-        } else {
-          cell.focus?.();
-        }
-        this.state.logicalFocus = { ...logical };
-        return;
-      }
-    }
-    if (this.#isUserScrolling()) {
-      try { targetRow.focus?.({ preventScroll: true }); } catch { targetRow.focus?.(); }
-    } else {
-      targetRow.focus?.();
-    }
-    if (!this.#isUserScrolling()) this.#scrollRowIntoView(targetRow);
-    this.state.logicalFocus = { type: 'row', rowIndex: logical.rowIndex, colIndex: Number.isFinite(logical.colIndex) ? logical.colIndex : this.state.logicalFocus?.colIndex };
-  }
-
-  #isUserScrolling() {
-    const now = Date.now();
-    const user = (this.state.userScrollUntil || 0) > now;
-    const nav = (this.state.lastNavUntil || 0) > now;
-    return user && !nav;
-  }
-  /**
-   * Updates the right-side dead-zone overlay widths for header and body based on current container size.
-   * @private
-   */
-  #updateDeadZoneOverlay() {
-    const total = Number(this.state.lastTotalContentWidth) || 0;
-    const headerW = this.$?.headerScroll?.clientWidth || 0;
-    const bodyW = this.$?.scroll?.clientWidth || 0;
-    // Lire la largeur pinnée à gauche (définie dans #applyPinnedOffsets)
-    let pinnedLeft = 0;
-    try {
-      const cs = getComputedStyle(this.$?.root);
-      pinnedLeft = parseFloat((cs.getPropertyValue('--core-grid-pinned-left-width') || '0').replace('px','')) || 0;
-    } catch {}
-    // Largeur de contenu réellement rendue DANS la zone scroll (header/body): total - pinnedLeft
-    const insideScroll = Math.max(0, total - pinnedLeft);
-    const headerDead = Math.max(0, headerW - insideScroll);
-    const bodyDead = Math.max(0, bodyW - insideScroll);
-    if (this.$?.headerScroll) {
-      this.$.headerScroll.style.setProperty('--core-grid-dead-right', `${headerDead}px`);
-    }
-    if (this.$?.body) {
-      this.$.body.style.setProperty('--core-grid-dead-right', `${bodyDead}px`);
-    }
-  }
-
-  #markKeyboardNav() {
-    this.state.lastNavUntil = Date.now() + 200;
-  }
-
-  // (AG-like) No out-of-DOM Tab jump: rely on logical focus + keyboard handlers when cell exists
-
-  /**
-   * Ensures the given cell is visible inside the scroll viewport.
-   * - Handles vertical scrolling
-   * - Handles horizontal scrolling except for pinned cells
-   * @param {HTMLElement} cell
-   * @private
-   */
-  #scrollCellIntoView(cell) {
-    if (!cell || !this.$?.scroll) return;
-    const scroll = this.$.scroll;
-    const cellRect = cell.getBoundingClientRect();
-    const viewRect = scroll.getBoundingClientRect();
-    // Compute effective horizontal viewport excluding pinned overlays
-    let effLeft = viewRect.left;
-    let effRight = viewRect.right;
-    try {
-      const root = this.$?.root;
-      if (root) {
-        const cs = getComputedStyle(root);
-        const pinnedLeft = parseFloat((cs.getPropertyValue('--core-grid-pinned-left-width') || '0').replace('px', '')) || 0;
-        const pinnedRight = parseFloat((cs.getPropertyValue('--core-grid-pinned-right-width') || '0').replace('px', '')) || 0;
-        effLeft += pinnedLeft;
-        effRight -= pinnedRight;
-      }
-    } catch {}
-    // Vertical
-    if (cellRect.top < viewRect.top) {
-      scroll.scrollTop += (cellRect.top - viewRect.top);
-    } else if (cellRect.bottom > viewRect.bottom) {
-      scroll.scrollTop += (cellRect.bottom - viewRect.bottom);
-    }
-    // Horizontal (skip for pinned)
-    const pinned = cell.classList.contains('pinned-left') || cell.classList.contains('pinned-right');
-    if (!pinned) {
-      if (cellRect.left < effLeft) {
-        scroll.scrollLeft += (cellRect.left - effLeft);
-      } else if (cellRect.right > effRight) {
-        scroll.scrollLeft += (cellRect.right - effRight);
-      }
-    }
-  }
-
-  /**
-   * Ensures the given row is vertically visible inside the scroll viewport.
-   * @param {HTMLElement} rowEl
-   * @private
-   */
-  #scrollRowIntoView(rowEl) {
-    if (!rowEl || !this.$?.scroll) return;
-    const scroll = this.$.scroll;
-    const r = rowEl.getBoundingClientRect();
-    const v = scroll.getBoundingClientRect();
-    if (r.top < v.top) {
-      scroll.scrollTop += (r.top - v.top);
-    } else if (r.bottom > v.bottom) {
-      scroll.scrollTop += (r.bottom - v.bottom);
-    }
   }
 
   attributeChangedCallback(name, _, newValue) {
@@ -1575,7 +261,48 @@ export class CoreGridElement extends HTMLElement {
     const controlled = options.controlled ?? config.dataMode === 'controlled';
     this.configManager.update({ data: rows });
     this.dataController.setRows(rows, { controlled });
+    this.state.infiniteScrollPending = false;
     this.#render();
+  }
+
+  /**
+   * Appends rows to the current dataset (useful with infinite scroll).
+   * @param {Array<object>} rows
+   * @param {{ controlled?: boolean }} [options]
+   */
+  appendRows(rows = [], options = {}) {
+    const config = this.configManager.get();
+    const controlled = options.controlled ?? config.dataMode === 'controlled';
+    const currentData = Array.isArray(config.data) ? config.data : [];
+    const nextData = currentData.concat(Array.isArray(rows) ? rows : []);
+    this.configManager.update({ data: nextData });
+    this.dataController.appendRows(rows, { controlled });
+    this.state.infiniteScrollPending = false;
+    this.#render();
+  }
+
+  /**
+   * Updates the infinite scroll loading flag and refreshes the loading row.
+   * @param {boolean} loading
+   */
+  setInfiniteScrollLoading(loading = false) {
+    const infiniteScroll = this.configManager.get().infiniteScroll || {};
+    this.configManager.update({
+      infiniteScroll: { ...infiniteScroll, loading: Boolean(loading) }
+    });
+    this.#renderInfiniteLoading();
+  }
+
+  /**
+   * Updates whether more rows can be fetched via infinite scroll.
+   * @param {boolean} hasMore
+   */
+  setInfiniteScrollHasMore(hasMore = true) {
+    const infiniteScroll = this.configManager.get().infiniteScroll || {};
+    this.configManager.update({
+      infiniteScroll: { ...infiniteScroll, hasMore: Boolean(hasMore) }
+    });
+    this.#renderInfiniteLoading();
   }
 
   setColumns(columns = []) {
@@ -1584,42 +311,16 @@ export class CoreGridElement extends HTMLElement {
     this.updateConfig({ columns });
   }
 
-  /**
-   * Merges i18n label overrides and re-renders texts/tooltips.
-   * @param {object} labels - Partial labels object (per README)
-   */
   setLabels(labels = {}) {
     this.configManager.updateLabels(labels);
     this.#render();
   }
 
-  /**
-   * Appends rows to the current dataset (managed/controlled) and optionally clears the infinite loading flag.
-   * @param {Array<object>} rows
-   * @param {{ done?: boolean }} options
-   */
-  appendRows(rows = [], options = {}) {
-    const all = this.dataController.getAllRows?.() || [];
-    const next = all.concat(Array.isArray(rows) ? rows : []);
-    const controlled = this.configManager.get().dataMode === 'controlled';
-    this.setData(next, { controlled });
-    if (options.done !== false) {
-      this.state.infiniteLoading = false;
-    }
-  }
-  /**
-   * Sets UI language (affects labels and some formatters).
-   * @param {'fr'|'en'|string} locale
-   */
   setLanguage(locale) {
     this.configManager.setLocale(locale);
     this.#render();
   }
 
-  /**
-   * Enables pagination (managed) and infers the page from current scroll position.
-   * Emits a re-render and resets the scroll position to align with the inferred page.
-   */
   enablePagination() {
     const pagination = this.configManager.get().pagination || {};
     const previous = this.state.previousPagination;
@@ -1660,9 +361,6 @@ export class CoreGridElement extends HTMLElement {
     requestAnimationFrame(() => this.#resetScrollPosition());
   }
 
-  /**
-   * Disables pagination (shows all rows) and stores previous page/pageSize for later restore.
-   */
   disablePagination() {
     const pagination = this.configManager.get().pagination || {};
     if (pagination.enabled !== false) {
@@ -1713,30 +411,46 @@ export class CoreGridElement extends HTMLElement {
   }
 
   /**
-   * Applies a built-in theme preset: 'light' | 'dark' | 'condensed'.
-   * This resets custom theme overrides before applying the preset.
-   * @param {'light'|'dark'|'condensed'} preset
+   * Applies a built-in theme preset (`light`, `dark`, `bnp`).
+   * @param {'light'|'dark'|'bnp'} name
    */
-  setThemePreset(preset) {
-    // Reset existing overrides to avoid mixing tokens across presets
-    this.configManager.update({ theme: {}, themePreset: preset });
-    // Apply resolved theme tokens to DOM
-    this.#applyTheme(this.configManager.get().theme || {});
-    this.#render();
+  setThemePreset(name) {
+    const preset = getThemePreset(name);
+    if (!preset) {
+      this.logger?.warn?.('Unknown theme preset', { name });
+      return;
+    }
+    this.setTheme(preset);
   }
-  /**
-   * Registers a custom cell editor.
-   * @param {string} type - Editor type name
-   * @param {(ctx: object) => HTMLElement} renderer - Editor renderer factory
-   */
+
+  /** Undoes the last managed inline edit when `edit.undo` is enabled. */
+  undoEdit() {
+    if (this.configManager.get().edit?.undo === false) return;
+    const entry = this.editHistory.undo();
+    if (!entry) return;
+    this.dataController.updateCell(entry.rowIndex, entry.field, entry.oldValue);
+    this.#emit('cell-edited', { rowIndex: entry.rowIndex, field: entry.field, value: entry.oldValue, undo: true });
+    this.#paintRows();
+    this.#renderFooter();
+  }
+
+  /** Redoes the last undone edit when `edit.undo` is enabled. */
+  redoEdit() {
+    if (this.configManager.get().edit?.undo === false) return;
+    const entry = this.editHistory.redo();
+    if (!entry) return;
+    this.dataController.updateCell(entry.rowIndex, entry.field, entry.newValue);
+    this.#emit('cell-edited', { rowIndex: entry.rowIndex, field: entry.field, value: entry.newValue, redo: true });
+    this.#paintRows();
+    this.#renderFooter();
+  }
+
+  /** Registers a custom cell editor. */
   registerEditor(type, renderer) {
     this.editorRegistry.register(type, renderer);
   }
 
-  /**
-   * Forces a repaint of visible rows without changing the dataset or columns.
-   * Useful after container size changes or theme token updates applied externally.
-   */
+  /** Forces a repaint of visible rows. */
   repaint() {
     this.#updateVirtualRange();
     this.#paintRows();
@@ -1748,17 +462,13 @@ export class CoreGridElement extends HTMLElement {
   }
 
 
-  /**
-   * Selects all visible rows (managed mode).
-   */
+/** Selects all rows in the dataset (not only the current page). */
   selectAllRows() {
-    const rows = this.dataController.getRows();
+    const rows = this.dataController.getAllRows();
     this.selectionController.selectAll(rows);
   }
 
-  /**
-   * Clears the selection.
-   */
+/** Clears the selection. */
   clearSelection() {
     this.selectionController.clear();
   }
@@ -1766,92 +476,6 @@ export class CoreGridElement extends HTMLElement {
 /** Returns the currently selected keys. */
   getSelectedKeys() {
     return this.selectionController.getSelectedKeys();
-  }
-
-  /**
-   * Enables inline editing globally.
-   */
-  enableEditing() {
-    const edit = this.configManager.get().edit || {};
-    this.updateConfig({ edit: { ...edit, enabled: true } });
-  }
-
-  /**
-   * Disables inline editing globally.
-   */
-  disableEditing() {
-    const edit = this.configManager.get().edit || {};
-    this.updateConfig({ edit: { ...edit, enabled: false } });
-  }
-
-  /**
-   * Sets whether a specific column is editable.
-   * @param {string} field - Column field
-   * @param {boolean} editable - Editability flag
-   */
-  setColumnEditable(field, editable) {
-    if (!field) return;
-    const cols = (this.configManager.getColumns() || []).map((c) =>
-      c.field === field ? { ...c, editable: !!editable } : c
-    );
-    this.setColumns(cols);
-  }
-
-  /**
-   * Sets the editor type and optional params for a specific column.
-   * @param {string} field - Column field
-   * @param {string} editor - Editor type (e.g., 'text', 'select', 'date', ...)
-   * @param {object} [editorParams] - Editor parameters
-   */
-  setColumnEditor(field, editor, editorParams) {
-    if (!field || !editor) return;
-    const cols = (this.configManager.getColumns() || []).map((c) =>
-      c.field === field ? { ...c, editor, editorParams: editorParams || {} } : c
-    );
-    this.setColumns(cols);
-  }
-
-  /**
-   * Programmatically begins editing a cell if editable.
-   * @param {number} rowIndex - Absolute row index in the current view
-   * @param {string} field - Column field
-   * @returns {boolean} true if editing started
-   */
-  beginEdit(rowIndex, field) {
-    if (typeof rowIndex !== 'number' || rowIndex < 0 || !field) return false;
-    const col = (this.configManager.getColumns() || []).find((c) => c.field === field);
-    if (!col || !this.#isCellEditable(col)) return false;
-    const rows = this.#getDisplayRows();
-    if (!rows[rowIndex]) return false;
-    this.#emit('cell-edit-start', { rowIndex, field, value: rows[rowIndex][field] });
-    this.state.editing = { rowIndex, field };
-    this.#paintRows();
-    return true;
-  }
-
-  /**
-   * Cancels current editing session (if any).
-   * Emits 'cell-edit-cancel'.
-   */
-  cancelEdit() {
-    if (!this.state.editing) return;
-    const { rowIndex, field } = this.state.editing;
-    const rows = this.#getDisplayRows();
-    const value = rows?.[rowIndex]?.[field];
-    this.#emit('cell-edit-cancel', { rowIndex, field, value });
-    this.state.editing = null;
-    this.#paintRows();
-  }
-
-  /**
-   * Commits current editing session programmatically with an optional value.
-   * When value is omitted, the editor's current value is used (if provided by the editor).
-   * @param {any} [value]
-   */
-  commitEdit(value) {
-    if (!this.state.editing) return;
-    const { rowIndex, field } = this.state.editing;
-    this.#commitEdit(rowIndex, field, value);
   }
 
   /**
@@ -1943,59 +567,39 @@ export class CoreGridElement extends HTMLElement {
     if (key === undefined || key === null) return;
     const detail = this.configManager.get().detail || {};
     if (!detail.enabled) return;
-    if (this.state.detailOpen.has(key)) {
-      // animated close: fade-out then remove
-      if (detail.animated !== false) {
-        const container = this.$?.virtual;
-        const detailEl = container?.querySelector?.(`.detail-row`);
-        if (detailEl) {
-          detailEl.classList.add('detail-fade-out');
-          setTimeout(() => {
-            this.state.detailOpen.delete(key);
-            const idx = this.state.detailOpenOrder.indexOf(key);
-            if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
-            // Cleanup measured height and observer
-            this.state.detailHeights.delete(key);
-            if (this.state.detailContent) this.state.detailContent.delete(key);
-            if (this.state.detailRaf) {
-              cancelAnimationFrame(this.state.detailRaf);
-              this.state.detailRaf = null;
-            }
-            const obs = this.state.detailObservers.get(key);
-            if (obs && typeof obs.disconnect === 'function') {
-              obs.disconnect();
-            }
-            this.state.detailObservers.delete(key);
-            // persist first so listeners get latest state
-            this.#syncDetailOpenKeysToConfig();
-            this.#emit('detail-close', { key, rowIndex });
-            this.#updateVirtualRange();
-            this.#paintRows();
-          }, 180);
-          return;
-        }
-      }
-      this.state.detailOpen.delete(key);
-      const idx = this.state.detailOpenOrder.indexOf(key);
-      if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
-      // Cleanup measured height and observer
-      this.state.detailHeights.delete(key);
-      if (this.state.detailContent) this.state.detailContent.delete(key);
-      if (this.state.detailRaf) {
-        cancelAnimationFrame(this.state.detailRaf);
-        this.state.detailRaf = null;
-      }
-      const obs = this.state.detailObservers.get(key);
-      if (obs && typeof obs.disconnect === 'function') {
-        obs.disconnect();
-      }
-      this.state.detailObservers.delete(key);
-      // persist first so listeners get latest state
-      this.#syncDetailOpenKeysToConfig();
-      this.#emit('detail-close', { key, rowIndex });
-      this.#updateVirtualRange();
-      this.#paintRows();
+    if (!this.state.detailOpen.has(key)) return;
+
+    // State must stay synchronous so batch APIs, maxOpen LRU and getOpenDetailKeys() stay consistent.
+    this.state.detailOpen.delete(key);
+    const idx = this.state.detailOpenOrder.indexOf(key);
+    if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
+    this.state.detailHeights.delete(key);
+    if (this.state.detailContent) this.state.detailContent.delete(key);
+    if (this.state.detailRaf) {
+      cancelAnimationFrame(this.state.detailRaf);
+      this.state.detailRaf = null;
     }
+    const obs = this.state.detailObservers.get(key);
+    if (obs && typeof obs.disconnect === 'function') {
+      obs.disconnect();
+    }
+    this.state.detailObservers.delete(key);
+    this.#syncDetailOpenKeysToConfig();
+    this.#emit('detail-close', { key, rowIndex });
+
+    const container = this.$?.virtual;
+    const detailEl = container?.querySelector?.(`.detail-row#detail-for-${String(key)}`)
+      || container?.querySelector?.('.detail-row');
+    if (detail.animated !== false && detailEl) {
+      detailEl.classList.add('detail-fade-out');
+      setTimeout(() => {
+        this.#updateVirtualRange();
+        this.#paintRows();
+      }, 180);
+      return;
+    }
+    this.#updateVirtualRange();
+    this.#paintRows();
   }
 
   /**
@@ -2079,7 +683,7 @@ export class CoreGridElement extends HTMLElement {
   export(options = {}) {
     if (options?.scope === 'grouped' && this.#isGroupingEnabled()) {
       const { rows, columns } = this.#resolveGroupedExport(options);
-    exportData({ rows, columns, ...options });
+      exportData({ rows, columns, ...options });
       return;
     }
     let rows = this.#resolveExportRows(options.scope);
@@ -2600,6 +1204,21 @@ export class CoreGridElement extends HTMLElement {
     return cloneValue(this.dataController.getFilterModel());
   }
 
+  /**
+   * Replaces the sort model and refreshes header indicators.
+   * In managed mode, rows are re-sorted client-side; in controlled mode, only UI state is updated.
+   * @param {Array<{ field: string, direction?: 'asc'|'desc' }>} model
+   */
+  setSortModel(model = []) {
+    this.dataController.setSortModel(cloneValue(model));
+    this.#render();
+  }
+
+  /** Returns a copy of the current sort model. */
+  getSortModel() {
+    return cloneValue(this.dataController.getSortModel());
+  }
+
   clearFilter(field) {
     if (!field) {
       this.clearAllFilters();
@@ -2670,6 +1289,10 @@ export class CoreGridElement extends HTMLElement {
       virtual: rowsContainer.querySelector('.grid-virtual'),
       popovers,
       empty: this.shadowRoot.querySelector('.grid-empty'),
+      infiniteLoading: this.shadowRoot.querySelector('.grid-infinite-loading'),
+      footer: this.shadowRoot.querySelector('.grid-footer'),
+      frozenTop: this.shadowRoot.querySelector('.grid-frozen-top'),
+      rubberBand: this.shadowRoot.querySelector('.selection-rubber-band'),
       pagination: this.shadowRoot.querySelector('.grid-pagination'),
       diagnostics: this.shadowRoot.querySelector('.diagnostics')
     };
@@ -2827,34 +1450,25 @@ export class CoreGridElement extends HTMLElement {
 
   #bindScroll() {
     this.$.scroll.addEventListener('scroll', () => {
-      const focusState = this.#rememberFocus();
       this.#updateVirtualRange();
       this.#paintRows();
-      // Keep rectangle selection overlay in sync with scroll and virtualization
-      if (this.state.selectionRect) this.#updateSelectionOverlay();
       if (this.$?.headerScroll) {
         this.$.headerScroll.scrollLeft = this.$.scroll.scrollLeft;
       }
+      if (this.$?.frozenTop && !this.$.frozenTop.hidden) {
+        this.$.frozenTop.scrollLeft = this.$.scroll.scrollLeft;
+      }
+      const footerScroll = this.$.footer?.querySelector?.('.grid-footer-scroll');
+      if (footerScroll) {
+        footerScroll.scrollLeft = this.$.scroll.scrollLeft;
+      }
       this.#syncVerticalScrollbarGap();
+      this.#maybeRequestMoreData();
       if (this.state.activeFilterElement && this.state.activeFilterAnchor) {
         this.#repositionFilterPopover(this.state.activeFilterElement, this.state.activeFilterAnchor);
       }
       if (this.state.activePinElement && this.state.activePinAnchor) {
         this.#repositionPinPopover();
-      }
-      this.#restoreFocus(focusState);
-      // Infinite scroll trigger (minimal)
-      const inf = (this.configManager.get().infiniteScroll || {});
-      const pagination = this.configManager.get().pagination || {};
-      if (inf.enabled === true && pagination.enabled === false && this.$?.scroll && !this.state.infiniteLoading) {
-        const view = this.$.scroll;
-        const remaining = (view.scrollHeight - (view.scrollTop + view.clientHeight));
-        if (remaining <= Math.max(0, Number(inf.thresholdPx) || 400)) {
-          const all = this.dataController.getAllRows?.() || [];
-          const limit = Math.max(1, Number(inf.pageSize) || 200);
-          this.state.infiniteLoading = true;
-          this.#emit('data-request', { offset: all.length, limit });
-        }
       }
     });
   }
@@ -2878,64 +1492,17 @@ export class CoreGridElement extends HTMLElement {
         this.#closePinPopover();
       }
       if (this.state.activeExportMenu?.element) {
-        if (path.includes(this.state.activeExportMenu.element)) return;
-        if (path.includes(this.state.activeExportMenu.anchor)) return;
+        if (
+          path.includes(this.state.activeExportMenu.element) ||
+          path.some((node) => node instanceof HTMLElement && node.dataset?.action?.startsWith('export-'))
+        ) {
+          return;
+        }
         this.#closeExportMenu();
       }
       if (this.state.activeSelectionMenu?.element) {
         if (path.includes(this.state.activeSelectionMenu.element)) return;
         this.#closeSelectionMenu();
-      }
-      // Memorize clicked cell indices (for reliable refocus after repaint)
-      let clickedCellRowIndex = null;
-      let clickedCellColIndex = null;
-      const clickedCell = (event.target && event.target.closest) ? event.target.closest('.grid-cell') : null;
-      if (clickedCell && this.$?.virtual?.contains?.(clickedCell)) {
-        const rowEl = clickedCell.closest?.('.grid-row');
-        const rowAttr = rowEl?.getAttribute('aria-rowindex');
-        const colAttr = clickedCell.getAttribute('data-colindex');
-        const r = rowAttr ? Number(rowAttr) - 1 : NaN;
-        const c = colAttr ? Number(colAttr) : NaN;
-        if (Number.isFinite(r) && Number.isFinite(c)) {
-          clickedCellRowIndex = r;
-          clickedCellColIndex = c;
-        }
-      }
-      // Outside click while editing: commit via blur and let focus move to clicked target
-      if (this.state.editing) {
-        const editCell = this.shadowRoot?.querySelector?.('.grid-cell.editing');
-        const withinEdit = editCell ? path.includes(editCell) : false;
-        const withinCalendar = path.some((node) => node instanceof HTMLElement && node.classList?.contains('cg-date-popover'));
-        if (!withinEdit && !withinCalendar) {
-          const editorEl = editCell?.querySelector?.('input,select,textarea');
-          // Détermine la cellule cliquée dans la grille (si applicable)
-          const targetEl = event.target;
-          const targetCell = targetEl && targetEl.closest ? targetEl.closest('.grid-cell') : null;
-          // Armer le flag pour inhiber tout refocus interne, puis blur immédiat
-          this.state.suppressPostEditFocus = true;
-          try { editorEl?.blur(); } catch {}
-          if (this.state.editing) {
-            // Fermer l'édition sans navigation implicite si le blur n'a pas suffi
-            this.state.editing = null;
-            this.#paintRows();
-          }
-          // Refocus explicite de la cellule cliquée (après repaint)
-          requestAnimationFrame(() => {
-            if (Number.isFinite(clickedCellRowIndex) && Number.isFinite(clickedCellColIndex)) {
-              const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${clickedCellRowIndex + 1}"]`);
-              const cellNode = rowNode?.querySelector?.(`[data-colindex="${clickedCellColIndex}"]`);
-              if (cellNode) {
-                try { cellNode.tabIndex = 0; cellNode.focus(); } catch {}
-                this.#scrollCellIntoView(cellNode);
-                return;
-              }
-            }
-            if (targetCell && this.$?.virtual?.contains?.(targetCell)) {
-              try { targetCell.tabIndex = 0; targetCell.focus(); } catch {}
-              this.#scrollCellIntoView(targetCell);
-            }
-          });
-        }
       }
     };
     this.shadowRoot.addEventListener('mousedown', this.outsideClickHandler);
@@ -2947,11 +1514,6 @@ export class CoreGridElement extends HTMLElement {
   }
 
   #applyTheme(theme = {}) {
-    // Clear previous Core Grid CSS variables to avoid stale tokens when switching presets
-    try {
-      const props = Array.from(this.style).filter((name) => name.startsWith('--core-grid-'));
-      props.forEach((name) => this.style.removeProperty(name));
-    } catch {}
     Object.entries(theme || {}).forEach(([token, value]) => {
       this.style.setProperty(token.startsWith('--') ? token : `--${token}`, value);
     });
@@ -3405,7 +1967,6 @@ export class CoreGridElement extends HTMLElement {
     const columns = this.configManager.getColumns() || [];
     const column = columns.find((c) => c.field === field);
     if (!column) return;
-    // Create a text measurement host (uses grid font)
     const measureHost = document.createElement('div');
     measureHost.style.position = 'absolute';
     measureHost.style.visibility = 'hidden';
@@ -3416,51 +1977,23 @@ export class CoreGridElement extends HTMLElement {
     this.shadowRoot.appendChild(measureHost);
     const span = document.createElement('span');
     measureHost.appendChild(span);
-
-    // 1) Mesure du contenu (échantillon de lignes visibles)
-    let contentMax = 0;
+    const sampleStrings = [];
+    // Header label
+    sampleStrings.push(String(column.headerName || column.field));
+    // Sample visible rows
     const rows = this.#getDisplayRows().filter((r) => !r.__group && !r.__detail);
     for (let i = 0; i < Math.min(rows.length, 50); i += 1) {
-      const s = String(rows[i]?.[field] ?? '');
+      sampleStrings.push(String(rows[i]?.[field] ?? ''));
+    }
+    let max = 0;
+    sampleStrings.forEach((s) => {
       span.textContent = s;
-      contentMax = Math.max(contentMax, span.offsetWidth);
-    }
-    const contentPadding = 16 + 16; // approximation padding body L/R
-    const contentNeeded = Math.ceil(contentMax + contentPadding);
-
-    // 2) Mesure du header (libellé + icônes + paddings + poignée de resize)
-    let headerNeeded = 0;
-    try {
-      const cell = this.$?.header?.querySelector?.(`.grid-header-cell[data-field="${field}"]`);
-      if (cell) {
-        const cs = getComputedStyle(cell);
-        const padL = parseFloat(cs.paddingLeft) || 0;
-        const padR = parseFloat(cs.paddingRight) || 0;
-        const handle = cell.querySelector('.resize-handle');
-        const handleW = handle ? (handle.getBoundingClientRect().width || 5) : 5;
-        const afford = cell.querySelector('.column-affordances');
-        const affordW = afford ? (afford.getBoundingClientRect().width || 0) : 0;
-        // libellé exact
-        span.textContent = String(column.headerName || column.field);
-        const labelW = span.offsetWidth || 0;
-        headerNeeded = Math.ceil(labelW + affordW + padL + padR + handleW);
-      } else {
-        // fallback: mesure du seul libellé si la cellule n'est pas disponible
-        span.textContent = String(column.headerName || column.field);
-        headerNeeded = Math.ceil(span.offsetWidth + 16 + 16 + 5);
-      }
-    } catch {
-      // fallback robuste
-      span.textContent = String(column.headerName || column.field);
-      headerNeeded = Math.ceil(span.offsetWidth + 16 + 16 + 5);
-    }
-
+      max = Math.max(max, span.offsetWidth);
+    });
     measureHost.remove();
-
-    // 3) Décision finale (clampée)
-    const minClamp = 60;
-    const maxClamp = 600;
-    const width = Math.max(minClamp, Math.min(maxClamp, Math.max(contentNeeded, headerNeeded)));
+    // Add padding and a small buffer
+    const padding = 16 + 16; // left/right paddings approximation
+    const width = Math.max(60, Math.min(600, Math.ceil(max + padding)));
     const next = columns.map((c) => (c.field === field ? { ...c, width } : c));
     this.updateConfig({ columns: next });
   }
@@ -3697,6 +2230,9 @@ export class CoreGridElement extends HTMLElement {
     }
     this.#applyPinnedOffsets();
     this.#renderPagination();
+    this.#renderFooter();
+    this.#renderInfiniteLoading();
+    this.#renderFrozenRows();
     this.#updateVirtualRange();
     this.#paintRows();
     this.#syncVerticalScrollbarGap();
@@ -3709,11 +2245,6 @@ export class CoreGridElement extends HTMLElement {
     const toolbarConfig = config.toolbar || {};
     const toolbarVisible = toolbarConfig.visible;
     this.$.toolbar.style.display = toolbarVisible ? 'flex' : 'none';
-    // expose toolbar height for layout
-    try {
-      const h = toolbarVisible ? (this.$.toolbar.offsetHeight || 0) : 0;
-      this.$.root.style.setProperty('--core-grid-toolbar-height', `${h}px`);
-    } catch {}
     if (!toolbarVisible) {
       rowsInfo.textContent = '';
       this.#closeExportMenu();
@@ -3732,10 +2263,6 @@ export class CoreGridElement extends HTMLElement {
     const placeholder = labels.panelPlaceholder || 'Glissez une colonne ici pour grouper';
     const filterPlaceholder = labels.filterPlaceholder || 'Filtrer les groupes…';
     const removeChipLabel = labels.removeChip || 'Retirer';
-    if (filterInput) {
-      filterInput.setAttribute('placeholder', filterPlaceholder);
-      filterInput.setAttribute('aria-label', filterPlaceholder);
-    }
     const columns = this.#getGroupingOrder();
     const canGroup = grouping.groupable !== false;
     const canFilter = grouping.filterable !== false;
@@ -3947,9 +2474,7 @@ export class CoreGridElement extends HTMLElement {
       if (column.pinned === 'left') {
         this.$.headerLeft.appendChild(cell);
       } else if (column.pinned === 'right') {
-        // Unify with body behavior: render pinned-right inside the scroll container,
-        // and rely on sticky right offsets like data cells.
-        this.$.headerCenter.appendChild(cell);
+        this.$.headerRight.appendChild(cell);
       } else {
         this.$.headerCenter.appendChild(cell);
       }
@@ -3964,7 +2489,6 @@ export class CoreGridElement extends HTMLElement {
     cell.draggable = false;
     // When grouping is enabled, do not show a "select all" checkbox in the header
     if (!this.#isGroupingEnabled()) {
-      const labels = this.configManager.get().labels?.selection || {};
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.className = 'selection-checkbox';
@@ -3973,10 +2497,6 @@ export class CoreGridElement extends HTMLElement {
       const selectedCount = this.selectionController.getSelection().length;
       checkbox.checked = totalSelectable > 0 && selectedCount === totalSelectable;
       checkbox.indeterminate = selectedCount > 0 && selectedCount < totalSelectable;
-      // i18n/ARIA
-      const aria = labels.headerCheckboxAria || labels.headerMenuAria || 'Selection';
-      checkbox.setAttribute('aria-label', aria);
-      checkbox.setAttribute('title', labels.headerMenu || 'Selection');
       // The header checkbox now opens a selection actions menu (all / page)
       checkbox.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -4033,13 +2553,13 @@ export class CoreGridElement extends HTMLElement {
       menu.appendChild(button);
     };
     const labels = this.configManager.get().labels || {};
-    const sel = labels.selection || {};
-    const pageRows = this.#getDisplayRows();
-    const allRows = this.dataController.getAllRows?.() || this.dataController.getRows();
-    addBtn(sel.selectAll || 'Select all rows', () => this.selectionController.selectAll(allRows));
-    addBtn(sel.unselectAll || 'Unselect all rows', () => this.selectionController.clear());
-    addBtn(sel.selectPage || 'Select current page', () => this.selectionController.setRowsSelected(pageRows, true));
-    addBtn(sel.unselectPage || 'Unselect current page', () => this.selectionController.setRowsSelected(pageRows, false));
+    const selectionMenu = labels.selectionMenu || {};
+    const pageRows = this.#getDisplayRows().filter((row) => !row.__group && !row.__detail);
+    const allRows = this.dataController.getAllRows();
+    addBtn(selectionMenu.selectAll || 'Select all rows', () => this.selectionController.selectAll(allRows));
+    addBtn(selectionMenu.unselectAll || 'Unselect all rows', () => this.selectionController.clear());
+    addBtn(selectionMenu.selectPage || 'Select current page', () => this.selectionController.setRowsSelected(pageRows, true));
+    addBtn(selectionMenu.unselectPage || 'Unselect current page', () => this.selectionController.setRowsSelected(pageRows, false));
     menu.addEventListener('mousedown', (e) => e.stopPropagation());
     menu.addEventListener('click', (e) => e.stopPropagation());
     menu.addEventListener('keydown', (e) => {
@@ -4080,14 +2600,12 @@ export class CoreGridElement extends HTMLElement {
     if (this.#isGroupingEnabled()) {
       this.$.pagination.style.display = 'none';
       this.$.pagination.innerHTML = '';
-      try { this.$.root.style.setProperty('--core-grid-pagination-height', '0px'); } catch {}
       return;
     }
     const stats = this.paginationController.getStats();
     if (stats.enabled === false) {
       this.$.pagination.style.display = 'none';
       this.$.pagination.innerHTML = '';
-      try { this.$.root.style.setProperty('--core-grid-pagination-height', '0px'); } catch {}
       return;
     }
     this.$.pagination.style.display = 'flex';
@@ -4096,6 +2614,11 @@ export class CoreGridElement extends HTMLElement {
     const nextDisabled = page >= maxPage;
     const prevButton = prevDisabled ? '' : `<button data-page="prev">&lt;</button>`;
     const nextButton = nextDisabled ? '' : `<button data-page="next">&gt;</button>`;
+    const pageSizes = [25, 50, 100, 250];
+    if (pageSize && !pageSizes.includes(pageSize)) {
+      pageSizes.unshift(pageSize);
+      pageSizes.sort((a, b) => a - b);
+    }
     const wrapper = document.createElement('div');
     wrapper.className = 'grid-pagination';
     wrapper.innerHTML = `
@@ -4107,7 +2630,7 @@ export class CoreGridElement extends HTMLElement {
       <div>
         ${labels.rowsPerPage}
         <select data-page-size>
-          ${[25, 50, 100, 250].map((size) => `<option value="${size}" ${pageSize === size ? 'selected' : ''}>${size}</option>`).join('')}
+          ${pageSizes.map((size) => `<option value="${size}" ${pageSize === size ? 'selected' : ''}>${size}</option>`).join('')}
         </select>
       </div>
     `;
@@ -4126,10 +2649,513 @@ export class CoreGridElement extends HTMLElement {
     });
     this.$.pagination.replaceWith(wrapper);
     this.$.pagination = wrapper;
+  }
+
+  /**
+   * Returns data rows eligible for selection (excludes group/detail rows).
+   * @returns {Array<object>}
+   * @private
+   */
+  #getSelectableRows() {
+    return this.#getDisplayRows().filter((row) => !row.__group && !row.__detail);
+  }
+
+  /**
+   * Returns the index of a row within the selectable row list.
+   * @param {object} row
+   * @returns {number}
+   * @private
+   */
+  #getRowSelectionIndex(row) {
+    const key = this.selectionController.getKey(row);
+    return this.#getSelectableRows().findIndex((item) => this.selectionController.getKey(item) === key);
+  }
+
+  /**
+   * Handles row click selection, including Shift range and Ctrl/Cmd toggle.
+   * @param {object} row
+   * @param {MouseEvent} event
+   * @private
+   */
+  #handleRowSelectionClick(row, event) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') {
+      this.selectionController.selectRow(row);
+      return;
+    }
+    const rows = this.#getSelectableRows();
+    const currentIndex = this.#getRowSelectionIndex(row);
+    if (currentIndex < 0) return;
+    if (event.shiftKey && this.state.selectionAnchorIndex != null) {
+      this.selectionController.selectRange(rows, this.state.selectionAnchorIndex, currentIndex, true);
+      return;
+    }
+    if (event.metaKey || event.ctrlKey) {
+      this.selectionController.selectRow(row, { additive: true });
+    } else {
+      this.selectionController.selectRow(row, { additive: false });
+    }
+    this.state.selectionAnchorIndex = currentIndex;
+  }
+
+  /**
+   * Handles checkbox selection changes, including Shift range selection.
+   * @param {object} row
+   * @param {HTMLInputElement} checkbox
+   * @param {Event} event
+   * @private
+   */
+  #handleSelectionCheckboxChange(row, checkbox, event) {
+    const rows = this.#getSelectableRows();
+    const currentIndex = this.#getRowSelectionIndex(row);
+    if (
+      event.shiftKey &&
+      this.state.selectionAnchorIndex != null &&
+      currentIndex >= 0 &&
+      this.configManager.get().selection?.mode === 'multi'
+    ) {
+      this.selectionController.selectRange(
+        rows,
+        this.state.selectionAnchorIndex,
+        currentIndex,
+        checkbox.checked
+      );
+      return;
+    }
+    this.selectionController.setRowSelected(row, checkbox.checked);
+    if (currentIndex >= 0) {
+      this.state.selectionAnchorIndex = currentIndex;
+    }
+  }
+
+  /**
+   * Returns rows used to compute footer summary values.
+   * @returns {Array<object>}
+   * @private
+   */
+  #getSummaryRows() {
+    const summary = this.configManager.get().summary || {};
+    const scope = summary.scope || 'filtered';
+    const toDataRows = (rows) => rows.filter((row) => !row.__group && !row.__detail);
+    if (scope === 'page') {
+      return toDataRows(this.#getDisplayRows());
+    }
+    if (scope === 'selection') {
+      return toDataRows(this.#getSelectableRows()).filter((row) => this.selectionController.isSelected(row));
+    }
+    return toDataRows(this.dataController.getRows());
+  }
+
+  /**
+   * Renders the optional summary footer row.
+   * @private
+   */
+  #renderFooter() {
+    const footer = this.$.footer;
+    if (!footer) return;
+    const summaryConfig = this.configManager.get().summary || {};
+    if (!summaryConfig.enabled || this.#isGroupingEnabled()) {
+      footer.hidden = true;
+      footer.innerHTML = '';
+      return;
+    }
+    const ordered = this.#getOrderedColumns();
+    const hasSummaryColumn = ordered.some((column) => column.summary || column.summaryRenderer);
+    if (!hasSummaryColumn) {
+      footer.hidden = true;
+      footer.innerHTML = '';
+      return;
+    }
+    footer.hidden = false;
+    footer.innerHTML = `
+      <div class="grid-footer-left"></div>
+      <div class="grid-footer-scroll"><div class="grid-footer-center"></div></div>
+      <div class="grid-footer-right"></div>
+    `;
+    const left = footer.querySelector('.grid-footer-left');
+    const center = footer.querySelector('.grid-footer-center');
+    const right = footer.querySelector('.grid-footer-right');
+    const rows = this.#getSummaryRows();
+    const labels = this.configManager.get().labels || {};
+    const summaryLabel = labels.summary?.total || 'Total';
+    const appendCell = (container, column, content, extraClass = '') => {
+      const cell = document.createElement('div');
+      cell.className = `grid-footer-cell ${extraClass}`.trim();
+      if (column) {
+        cell.dataset.field = column.field;
+        this.#decoratePinnedCell(cell, column, this.state.pinBoundaries?.right);
+        this.#applyColumnSizing(cell, column);
+      }
+      cell.textContent = content ?? '';
+      container.appendChild(cell);
+    };
+    if (this.#shouldRenderSelectionColumn()) {
+      const cell = document.createElement('div');
+      cell.className = 'grid-footer-cell selection-column pinned-left';
+      cell.dataset.field = SELECTION_FIELD;
+      cell.textContent = summaryConfig.showLabel === false ? '' : summaryLabel;
+      const width = this.#getSelectionColumnWidth();
+      cell.style.flex = '0 0 auto';
+      cell.style.width = `${width}px`;
+      cell.style.minWidth = `${width}px`;
+      cell.style.maxWidth = `${width}px`;
+      left.appendChild(cell);
+    }
+    if (this.#shouldRenderDetailCaretColumn()) {
+      const cell = document.createElement('div');
+      cell.className = 'grid-footer-cell detail-column pinned-left';
+      cell.style.flex = '0 0 auto';
+      cell.style.width = '28px';
+      left.appendChild(cell);
+    }
+    ordered.forEach((column) => {
+      const rawValue = resolveSummaryValue(column, rows, {
+        summaryRenderer: summaryConfig.summaryRenderer
+      });
+      const formatted = rawValue == null
+        ? ''
+        : (typeof column.formatter === 'function'
+          ? column.formatter({ value: rawValue, row: null, column, rowIndex: null })
+          : rawValue);
+      const target = column.pinned === 'left'
+        ? left
+        : column.pinned === 'right'
+          ? right
+          : center;
+      appendCell(target, column, formatted ?? '');
+    });
+    if (this.$?.headerScroll && footer.querySelector('.grid-footer-scroll')) {
+      footer.querySelector('.grid-footer-scroll').scrollLeft = this.$.headerScroll.scrollLeft;
+    }
+  }
+
+  /** Updates the infinite-scroll loading indicator. @private */
+  #renderInfiniteLoading() {
+    const el = this.$.infiniteLoading;
+    if (!el) return;
+    const infinite = this.configManager.get().infiniteScroll || {};
+    const labels = this.configManager.get().labels || {};
+    const visible = infinite.enabled && infinite.loading;
+    el.hidden = !visible;
+    el.textContent = visible ? (labels.loading || 'Loading...') : '';
+  }
+
+  /**
+   * Emits `data-request` when the scroll position nears the bottom (infinite scroll).
+   * @private
+   */
+  #maybeRequestMoreData() {
+    const infinite = this.configManager.get().infiniteScroll || {};
+    if (!infinite.enabled || infinite.loading || infinite.hasMore === false) return;
+    if (this.state.infiniteScrollPending) return;
+    if (this.configManager.get().pagination?.enabled !== false) return;
+    if (this.#isGroupingEnabled()) return;
+    const viewport = this.$?.scroll;
+    if (!viewport) return;
+    const threshold = Number.isFinite(infinite.threshold) ? infinite.threshold : 200;
+    const remaining = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    if (remaining > threshold) return;
+    this.state.infiniteScrollPending = true;
+    this.#emit('data-request', {
+      startIndex: this.dataController.getAllRows().length,
+      count: infinite.blockSize ?? 50,
+      scrollTop: viewport.scrollTop
+    });
+  }
+
+  /** @private */
+  #bindKeyboard() {
+    this.addEventListener('keydown', (event) => this.#handleGridKeydown(event));
+  }
+
+  /**
+   * Handles grid-level keyboard shortcuts (clipboard, undo/redo).
+   * @param {KeyboardEvent} event
+   * @private
+   */
+  #handleGridKeydown(event) {
+    const clipboardEnabled = this.configManager.get().clipboard?.enabled !== false;
+    const undoEnabled = this.configManager.get().edit?.undo !== false;
+    const key = event.key.toLowerCase();
+    const mod = event.metaKey || event.ctrlKey;
+    if (clipboardEnabled && mod && key === 'c') {
+      event.preventDefault();
+      this.#copySelectionToClipboard();
+      return;
+    }
+    if (clipboardEnabled && mod && key === 'v') {
+      event.preventDefault();
+      this.#pasteClipboardIntoGrid();
+      return;
+    }
+    if (undoEnabled && mod && key === 'z' && !event.shiftKey) {
+      event.preventDefault();
+      this.undoEdit();
+      return;
+    }
+    if (undoEnabled && mod && (key === 'y' || (key === 'z' && event.shiftKey))) {
+      event.preventDefault();
+      this.redoEdit();
+    }
+  }
+
+  /** Copies selected rows (or active cell) to the clipboard as TSV. @private */
+  async #copySelectionToClipboard() {
+    const columns = this.#getOrderedColumns();
+    const selectedKeys = new Set(this.getSelectedKeys());
+    let rows = this.#getSelectableRows();
+    if (selectedKeys.size) {
+      rows = rows.filter((row) => selectedKeys.has(this.selectionController.getKey(row)));
+    } else if (this.state.activeCell) {
+      const row = this.dataController.getRow(this.state.activeCell.rowIndex);
+      rows = row ? [row] : [];
+    }
+    if (!rows.length) return;
+    const text = rowsToTsv(rows, columns);
     try {
-      const h = this.$.pagination.offsetHeight || 0;
-      this.$.root.style.setProperty('--core-grid-pagination-height', `${h}px`);
-    } catch {}
+      await navigator.clipboard.writeText(text);
+      this.#emit('clipboard-copy', { text, rows });
+    } catch (error) {
+      this.#emit('clipboard-error', { type: 'copy', error: String(error) });
+    }
+  }
+
+  /** Pastes clipboard TSV starting at the active cell. @private */
+  async #pasteClipboardIntoGrid() {
+    const active = this.state.activeCell;
+    if (!active) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      const matrix = parseClipboardTsv(text);
+      if (!matrix.length) return;
+      const columns = this.#getOrderedColumns().filter((column) => !isFeatureColumn(column));
+      const startCol = columns.findIndex((column) => column.field === active.field);
+      if (startCol < 0) return;
+      matrix.forEach((values, rowOffset) => {
+        values.forEach((value, colOffset) => {
+          const column = columns[startCol + colOffset];
+          if (!column || !this.#isCellEditable(column)) return;
+          const rowIndex = active.rowIndex + rowOffset;
+          const row = this.dataController.getRow(rowIndex);
+          if (!row) return;
+          const oldValue = row[column.field];
+          if (oldValue === value) return;
+          if (this.configManager.get().edit?.undo !== false && !this.#isEditControlled(column)) {
+            this.editHistory.push({ rowIndex, field: column.field, oldValue, newValue: value });
+          }
+          this.dataController.updateCell(rowIndex, column.field, value);
+          this.#emit('cell-edited', { rowIndex, field: column.field, value, paste: true });
+        });
+      });
+      this.#paintRows();
+      this.#renderFooter();
+      this.#emit('clipboard-paste', { matrix, start: active });
+    } catch (error) {
+      this.#emit('clipboard-error', { type: 'paste', error: String(error) });
+    }
+  }
+
+  /**
+   * @param {number} rowIndex
+   * @returns {number}
+   * @private
+   */
+  #getRowNumberDisplay(rowIndex) {
+    const rowNumbers = this.configManager.get().featureColumns?.rowNumbers || {};
+    const startAt = rowNumbers.startAt ?? 1;
+    const pagination = this.configManager.get().pagination || {};
+    if (pagination.enabled !== false && this.paginationController.mode === 'managed') {
+      const page = Math.max(1, pagination.page || 1);
+      const pageSize = pagination.pageSize || 50;
+      return (page - 1) * pageSize + rowIndex + startAt;
+    }
+    return rowIndex + startAt;
+  }
+
+  /**
+   * @param {object} row
+   * @param {number} rowIndex
+   * @param {object} column
+   * @returns {string|Node|null}
+   * @private
+   */
+  #renderFeatureCellContent(row, rowIndex, column) {
+    if (column.feature === 'rowNumber') {
+      return String(this.#getRowNumberDisplay(rowIndex));
+    }
+    if (typeof column.featureRenderer === 'function') {
+      return column.featureRenderer({ row, rowIndex, column, grid: this });
+    }
+    return '';
+  }
+
+  /**
+   * @param {number} rowIndex
+   * @param {string} field
+   * @private
+   */
+  #setActiveCell(rowIndex, field) {
+    this.state.activeCell = { rowIndex, field };
+  }
+
+  /**
+   * Renders sticky top frozen rows outside the virtualized viewport.
+   * @private
+   */
+  #renderFrozenRows() {
+    const container = this.$.frozenTop;
+    if (!container) return;
+    const frozen = this.configManager.get().frozenRows || {};
+    const topCount = Math.max(0, Number(frozen.top) || 0);
+    if (!topCount || this.#isGroupingEnabled()) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    const baseRows = this.#getSelectableRows();
+    if (!baseRows.length) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    container.hidden = false;
+    container.innerHTML = '';
+    const fragment = document.createDocumentFragment();
+    baseRows.slice(0, Math.min(topCount, baseRows.length)).forEach((row, index) => {
+      const rowEl = this.#renderDataRow(row, index);
+      rowEl.classList.add('frozen-row');
+      fragment.appendChild(rowEl);
+    });
+    container.appendChild(fragment);
+    if (this.$?.scroll) {
+      container.scrollLeft = this.$.scroll.scrollLeft;
+    }
+  }
+
+  /** @private */
+  #bindRubberBand() {
+    const viewport = this.$?.scroll;
+    if (!viewport) return;
+    const band = this.$.rubberBand;
+    const onMouseDown = (event) => {
+      const selection = this.configManager.get().selection || {};
+      if (selection.mode !== 'multi' || selection.rubberBand === false) return;
+      if (event.button !== 0) return;
+      if (event.target.closest('input,button,select,textarea,.resize-handle,.filter-button,.pin-button,.fill-handle')) return;
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const startX = event.clientX - rect.left + viewport.scrollLeft;
+      const startY = event.clientY - rect.top + viewport.scrollTop;
+      this.state.rubberBand = { startX, startY, endX: startX, endY: startY };
+      band.hidden = false;
+      this.#updateRubberBandElement();
+      const onMove = (moveEvent) => {
+        this.state.rubberBand.endX = moveEvent.clientX - rect.left + viewport.scrollLeft;
+        this.state.rubberBand.endY = moveEvent.clientY - rect.top + viewport.scrollTop;
+        this.#updateRubberBandElement();
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        this.#finalizeRubberBandSelection();
+        band.hidden = true;
+        this.state.rubberBand = null;
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    };
+    viewport.addEventListener('mousedown', onMouseDown);
+  }
+
+  /** @private */
+  #updateRubberBandElement() {
+    const band = this.$.rubberBand;
+    const state = this.state.rubberBand;
+    if (!band || !state) return;
+    const left = Math.min(state.startX, state.endX);
+    const top = Math.min(state.startY, state.endY);
+    const width = Math.abs(state.endX - state.startX);
+    const height = Math.abs(state.endY - state.startY);
+    band.style.left = `${left}px`;
+    band.style.top = `${top}px`;
+    band.style.width = `${width}px`;
+    band.style.height = `${height}px`;
+  }
+
+  /** @private */
+  #finalizeRubberBandSelection() {
+    const state = this.state.rubberBand;
+    const viewport = this.$?.scroll;
+    if (!state || !viewport) return;
+    const bandRect = {
+      left: Math.min(state.startX, state.endX),
+      top: Math.min(state.startY, state.endY),
+      right: Math.max(state.startX, state.endX),
+      bottom: Math.max(state.startY, state.endY)
+    };
+    if (Math.abs(bandRect.right - bandRect.left) < 4 && Math.abs(bandRect.bottom - bandRect.top) < 4) {
+      return;
+    }
+    const rows = this.#getSelectableRows();
+    const rowHeight = this.configManager.get().rowHeight || 36;
+    const startIndex = Math.max(0, Math.floor(bandRect.top / rowHeight));
+    const endIndex = Math.min(rows.length - 1, Math.ceil(bandRect.bottom / rowHeight) - 1);
+    if (endIndex >= startIndex) {
+      this.selectionController.selectRange(rows, startIndex, endIndex, true);
+      this.state.selectionAnchorIndex = startIndex;
+    }
+  }
+
+  /**
+   * @param {HTMLElement} cell
+   * @param {number} rowIndex
+   * @param {string} field
+   * @private
+   */
+  #attachFillHandle(cell, rowIndex, field) {
+    const edit = this.configManager.get().edit || {};
+    const column = this.#getOrderedColumns().find((col) => col.field === field);
+    if (edit.fillHandle !== true || !column || !this.#isCellEditable(column)) return;
+    const handle = document.createElement('span');
+    handle.className = 'fill-handle';
+    handle.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const sourceRow = this.dataController.getRow(rowIndex);
+      const sourceValue = sourceRow?.[field];
+      const onMove = (moveEvent) => {
+        const rowEl = moveEvent.target.closest?.('.grid-row');
+        if (!rowEl) return;
+        const targetIndex = Number(rowEl.getAttribute('aria-rowindex') || '0') - 1;
+        this.state.fillDrag = { rowIndex, field, targetIndex, sourceValue };
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        const drag = this.state.fillDrag;
+        this.state.fillDrag = null;
+        if (!drag || drag.targetIndex <= drag.rowIndex) return;
+        for (let index = drag.rowIndex + 1; index <= drag.targetIndex; index += 1) {
+          const column = (this.configManager.getColumns() || []).find((col) => col.field === field) || { field };
+          if (!this.#isCellEditable(column)) continue;
+          const row = this.dataController.getRow(index);
+          if (!row) continue;
+          const oldValue = row[field];
+          if (oldValue === drag.sourceValue) continue;
+          if (this.configManager.get().edit?.undo !== false && !this.#isEditControlled(column)) {
+            this.editHistory.push({ rowIndex: index, field, oldValue, newValue: drag.sourceValue });
+          }
+          this.dataController.updateCell(index, field, drag.sourceValue);
+          this.#emit('cell-edited', { rowIndex: index, field, value: drag.sourceValue, fill: true });
+        }
+        this.#paintRows();
+        this.#renderFooter();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+    cell.style.position = 'relative';
+    cell.appendChild(handle);
   }
 
   #renderDiagnostics() {
@@ -4138,7 +3164,6 @@ export class CoreGridElement extends HTMLElement {
     const diagnosticsConfig = config.diagnostics || {};
     if (!diagnosticsConfig.visible) {
       diagnostics.hidden = true;
-      try { this.$.root.style.setProperty('--core-grid-diagnostics-height', '0px'); } catch {}
       return;
     }
     const declaredData = Array.isArray(config.data) ? config.data.length : null;
@@ -4184,10 +3209,6 @@ export class CoreGridElement extends HTMLElement {
       : defaultText;
     diagnostics.hidden = !text;
     diagnostics.textContent = text || '';
-    try {
-      const h = diagnostics.hidden ? 0 : (diagnostics.offsetHeight || 0);
-      this.$.root.style.setProperty('--core-grid-diagnostics-height', `${h}px`);
-    } catch {}
   }
 
   #updateVirtualRange() {
@@ -4290,6 +3311,10 @@ export class CoreGridElement extends HTMLElement {
   #applyPinnedOffsets() {
     this.state.pinnedOffsets = { left: {}, right: {} };
     const headerCells = Array.from(this.$.header.querySelectorAll('.grid-header-cell'));
+    /** Cells in split panes are already laid out — sticky offsets would double-shift them. */
+    const isSplitPaneCell = (cell) => cell.closest(
+      '.grid-header-left, .grid-header-right, .grid-footer-left, .grid-footer-right'
+    );
     const leftCells = headerCells.filter((cell) => cell.dataset.pinned === 'left');
     let leftOffset = 0;
     leftCells.forEach((cell) => {
@@ -4297,21 +3322,29 @@ export class CoreGridElement extends HTMLElement {
       if (cell.dataset.field) {
         this.state.pinnedOffsets.left[cell.dataset.field] = leftOffset;
       }
-      cell.style.left = `${leftOffset}px`;
-      cell.style.right = '';
+      if (!isSplitPaneCell(cell)) {
+        cell.style.left = `${leftOffset}px`;
+        cell.style.right = '';
+      } else {
+        cell.style.left = '';
+        cell.style.right = '';
+      }
       leftOffset += width;
     });
     const rightCells = headerCells.filter((cell) => cell.dataset.pinned === 'right').reverse();
     let rightOffset = 0;
-    // Unify with body: per-cell sticky offsets from the right without dead-gap logic
     rightCells.forEach((cell) => {
       const width = cell.getBoundingClientRect().width;
       if (cell.dataset.field) {
         this.state.pinnedOffsets.right[cell.dataset.field] = rightOffset;
       }
-      // Sticky offset per cell (same principle as body)
-      cell.style.right = `${rightOffset}px`;
-      cell.style.left = '';
+      if (!isSplitPaneCell(cell)) {
+        cell.style.right = `${rightOffset}px`;
+        cell.style.left = '';
+      } else {
+        cell.style.right = '';
+        cell.style.left = '';
+      }
       rightOffset += width;
     });
     const centerCells = headerCells.filter((cell) => !cell.dataset.pinned);
@@ -4323,10 +3356,7 @@ export class CoreGridElement extends HTMLElement {
       this.$.root.style.setProperty('--core-grid-pinned-left-width', `${leftOffset}px`);
       this.$.root.style.setProperty('--core-grid-pinned-right-width', `${rightOffset}px`);
     }
-    // No dead-zone overlay update (reverted to clean state)
   }
-
-  #updateHeaderDeadZone() {}
 
   #captureColumnWidths() {
     if (!this.$?.header) return;
@@ -4366,14 +3396,12 @@ export class CoreGridElement extends HTMLElement {
     }
     const widths = {};
     const flexibleFields = [];
-    const nonPinnedFields = [];
     const defaultWidth = this.configManager.get().defaultColumnWidth || 160;
     let totalWidth = 0;
     columns.forEach((column) => {
       if (column.width) {
         widths[column.field] = column.width;
         totalWidth += column.width;
-        if (!column.pinned) nonPinnedFields.push(column.field);
         return;
       }
       const baseWidth = column.minWidth || defaultWidth;
@@ -4381,7 +3409,6 @@ export class CoreGridElement extends HTMLElement {
       totalWidth += baseWidth;
       if (!column.pinned) {
         flexibleFields.push(column.field);
-        nonPinnedFields.push(column.field);
       }
     });
     if (this.#shouldRenderSelectionColumn()) {
@@ -4389,7 +3416,14 @@ export class CoreGridElement extends HTMLElement {
       widths[SELECTION_FIELD] = selectionWidth;
       totalWidth += selectionWidth;
     }
-    // Mode tassé: ne pas distribuer l'excédent, on conserve la somme réelle pour permettre l'overlay de droite
+    const availableWidth = this.$?.scroll?.clientWidth || this.$?.root?.clientWidth || totalWidth;
+    if (flexibleFields.length && availableWidth > totalWidth) {
+      const extra = (availableWidth - totalWidth) / flexibleFields.length;
+      flexibleFields.forEach((field) => {
+        widths[field] += extra;
+      });
+      totalWidth = availableWidth;
+    }
     return { widths, totalWidth };
   }
 
@@ -4402,9 +3436,6 @@ export class CoreGridElement extends HTMLElement {
     if (this.$.headerCenter) {
       this.$.headerCenter.style.minWidth = widthValue;
     }
-    // Store and update dead-zone overlays (right side)
-    this.state.lastTotalContentWidth = totalWidth || 0;
-    this.#updateDeadZoneOverlay();
   }
 
   #setFlexibleWidth(element) {
@@ -4638,10 +3669,11 @@ export class CoreGridElement extends HTMLElement {
       const rowIndex = startIndex + rowOffset;
       fragment.appendChild(this.#renderRow(row, rowIndex));
     });
-    // Apply precise offset including extra detail heights above
-    this.$.virtual.style.cssText = `transform: translateY(${offsetY}px);`;
+    // Padding instead of transform: transform breaks position:sticky on pinned columns.
+    this.$.virtual.style.cssText = getOffsetStyle(offsetY);
     this.$.virtual.innerHTML = '';
     this.$.virtual.appendChild(fragment);
+    this.#renderFrozenRows();
     // a11y: update rowcount metadata for screen readers
     const totalRows = baseRows.length;
     if (this.$?.rows) {
@@ -4654,7 +3686,7 @@ export class CoreGridElement extends HTMLElement {
 
   #renderRow(row, rowIndex) {
     if (row && row.__group) {
-      return this.#renderGroupRow(row.node, rowIndex);
+      return this.#renderGroupRow(row.node);
     }
     if (row && row.__detail) {
       return this.#renderDetailRow(row, rowIndex);
@@ -4675,11 +3707,8 @@ export class CoreGridElement extends HTMLElement {
       // Ignore click bubbling from active editors to avoid repaint/closing select
       if (event.target?.closest?.('.grid-cell.editing')) return;
       if (event.target?.closest?.('input,select,textarea,button')) return;
-      // Click-to-select must be explicitly enabled by config/api
-      const selCfg = this.configManager.get().selection || {};
-      if (selCfg.clickToSelect === true) {
-        this.selectionController.selectRow(row, { additive: event.metaKey || event.ctrlKey });
-      }
+      if (event.target?.closest?.('.selection-cell')) return;
+      this.#handleRowSelectionClick(row, event);
       const detail = this.configManager.get().detail || {};
       if (detail.enabled && detail.openOnRowClick) {
         const key = this.selectionController.getKey(row);
@@ -4695,165 +3724,6 @@ export class CoreGridElement extends HTMLElement {
       sel.setAttribute('role', 'gridcell');
       sel.setAttribute('aria-colindex', String(colIndex));
       sel.dataset.colindex = String(colIndex);
-      // Keyboard support on selection cell/checkbox:
-      const cb = sel.querySelector('.selection-checkbox');
-      if (cb) {
-        // Space/Enter on the cell container toggles the checkbox
-        sel.addEventListener('keydown', (e) => {
-          if (e.key === ' ' || e.key === 'Enter') {
-            e.preventDefault();
-            cb.checked = !cb.checked;
-            cb.dispatchEvent(new Event('change', { bubbles: true }));
-            // Keep focus on checkbox for a11y cues
-            cb.focus();
-            return;
-          }
-          if (e.key === 'Tab') {
-            this.#markKeyboardNav();
-            e.preventDefault();
-            e.stopPropagation();
-            const forward = !e.shiftKey;
-            const current = Number(sel.dataset.colindex || '1');
-            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            let targetIndex = current + (forward ? 1 : -1);
-            let targetRow = rowEl;
-            if (targetIndex > lastIndex) {
-              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-              targetIndex = 1;
-            } else if (targetIndex < 1) {
-              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-              targetIndex = lastIndex;
-            }
-            const containerRow = targetRow || rowEl;
-            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-            if (next && next.classList.contains('detail-column')) {
-              let idx = targetIndex + (forward ? 1 : -1);
-              const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-              if (idx < 1 || idx > last2) {
-                const altRow = forward
-                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-                next = altRow?.querySelector?.(`[data-colindex="${forward ? 1 : last2}"]`) || null;
-              } else {
-                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-              }
-            }
-            if (next) {
-              next.focus();
-              this.#scrollCellIntoView(next);
-            } else if (containerRow && containerRow !== rowEl) {
-              containerRow.focus?.();
-              this.#scrollRowIntoView(containerRow);
-            }
-          }
-        });
-        // Single-Tab moves to next/prev cell directly (skip container)
-        cb.addEventListener('keydown', (e) => {
-          if (e.key === 'Tab') {
-            this.#markKeyboardNav();
-            e.preventDefault();
-            e.stopPropagation();
-            const forward = !e.shiftKey;
-            const current = Number(sel.dataset.colindex || '1');
-            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            let targetIndex = current + (forward ? 1 : -1);
-            let targetRow = rowEl;
-            if (targetIndex > lastIndex) {
-              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-              targetIndex = 1;
-            } else if (targetIndex < 1) {
-              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-              targetIndex = lastIndex;
-            }
-            const containerRow = targetRow || rowEl;
-            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-            // Skip detail caret column if present
-            if (next && next.classList.contains('detail-column')) {
-              let idx = targetIndex + (forward ? 1 : -1);
-              if (idx < 1 || idx > lastIndex) {
-                const altRow = forward
-                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-                if (altRow) {
-                  next = altRow.querySelector?.(`[data-colindex="${forward ? 1 : lastIndex}"]`);
-                } else {
-                  next = null;
-                }
-              } else {
-                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-              }
-            }
-            if (next) {
-              next.focus();
-              this.#scrollCellIntoView(next);
-            } else if (containerRow && containerRow !== rowEl) {
-              containerRow.focus?.();
-              this.#scrollRowIntoView(containerRow);
-            }
-          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-            this.#markKeyboardNav();
-            e.preventDefault();
-            e.stopPropagation();
-            const current = Number(sel.dataset.colindex || '1');
-            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            let targetIndex = e.key === 'ArrowLeft' ? current - 1 : current + 1;
-            let targetRow = rowEl;
-            if (targetIndex < 1) {
-              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-              targetIndex = lastIndex;
-            } else if (targetIndex > lastIndex) {
-              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-              targetIndex = 1;
-            }
-            const containerRow = targetRow || rowEl;
-            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-            if (next && next.classList.contains('detail-column')) {
-              const delta = e.key === 'ArrowLeft' ? -1 : 1;
-              let idx = targetIndex + delta;
-              const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-              if (idx < 1 || idx > last2) {
-                const altRow = delta > 0
-                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-                next = altRow?.querySelector?.(`[data-colindex="${delta > 0 ? 1 : last2}"]`) || null;
-              } else {
-                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-              }
-            }
-            if (next) {
-              next.focus();
-              this.#scrollCellIntoView(next);
-            } else if (containerRow && containerRow !== rowEl) {
-              containerRow.focus?.();
-              this.#scrollRowIntoView(containerRow);
-            }
-          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            this.#markKeyboardNav();
-            e.preventDefault();
-            e.stopPropagation();
-            const current = Number(sel.dataset.colindex || '1');
-            const sibling = e.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
-            if (sibling && sibling.classList.contains('grid-row')) {
-              let next = sibling.querySelector?.(`[data-colindex="${current}"]`);
-              if (next && next.classList.contains('detail-column')) {
-                // Move to first data column if selection column is followed by detail column
-                const cells2 = Array.from(sibling.querySelectorAll('[data-colindex]'));
-                const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-                next = sibling.querySelector?.('[data-colindex="2"]') || sibling.querySelector?.(`[data-colindex="${Math.min(last2, 2)}"]`);
-              }
-              if (next) {
-                next.focus();
-                this.#scrollCellIntoView(next);
-              }
-            }
-          }
-        });
-      }
       colIndex += 1;
       rowEl.appendChild(sel);
     }
@@ -4872,11 +3742,6 @@ export class CoreGridElement extends HTMLElement {
     columns.forEach((column) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell';
-      // Column alignment: 'left'|'center'|'right' (default: left)
-      const align = column && typeof column.align === 'string' ? column.align : 'left';
-      if (align === 'center' || align === 'right') {
-        cell.classList.add(`align-${align}`);
-      }
       cell.setAttribute('role', 'gridcell');
       cell.setAttribute('aria-colindex', String(colIndex));
       cell.dataset.colindex = String(colIndex);
@@ -4905,8 +3770,6 @@ export class CoreGridElement extends HTMLElement {
           // link to detail row id if exists
           caret.setAttribute('aria-controls', `detail-for-${key}`);
           // Ensure visibility even if CSS is not updated by providing a glyph
-          // Remove from tab order to avoid an extra Tab stop inside first data cell
-          caret.tabIndex = -1;
           caret.textContent = expanded ? '▾' : '▸';
           const stop = (ev) => {
             ev.stopPropagation();
@@ -4942,56 +3805,23 @@ export class CoreGridElement extends HTMLElement {
         }
         isFirstCell = false;
       }
-      const value = row[column.field];
-      const editing = this.state.editing && this.state.editing.rowIndex === rowIndex && this.state.editing.field === column.field;
+      const value = isFeatureColumn(column) ? null : row[column.field];
+      const editing = !isFeatureColumn(column)
+        && this.state.editing
+        && this.state.editing.rowIndex === rowIndex
+        && this.state.editing.field === column.field;
       if (editing) {
         cell.classList.add('editing');
         const commit = ({ value: nextValue, navigate } = {}) => {
           this.#commitEdit(rowIndex, column.field, nextValue);
-          const suppress = this.state.suppressPostEditFocus === true;
-          this.state.suppressPostEditFocus = false;
-          if (suppress) {
-            // Repaint only, laisser le focus au clic extérieur
-            this.#paintRows();
-            return;
-          }
           if (navigate) {
-            // If editor provided an intent but not a directive, consult config
-            if (navigate.intent === 'enter' && typeof this.configManager.get().edit?.postEditNavigation?.enter === 'string') {
-              const pref = this.configManager.get().edit.postEditNavigation.enter;
-              if (pref === 'stay') {
-                this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { stay: true });
-              } else {
-                this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { tab: false, shift: false });
-              }
-            } else {
-              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
-            }
-          } else {
-            // No explicit directive: apply config preference for Enter
-            const pref = this.configManager.get().edit?.postEditNavigation?.enter || 'stay';
-            if (pref === 'move') {
-              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { tab: false, shift: false });
-            } else {
-              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { stay: true });
-            }
+            this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
           }
         };
         const cancel = () => {
           this.#emit('cell-edit-cancel', { rowIndex, field: column.field, value });
           this.state.editing = null;
-          const suppress = this.state.suppressPostEditFocus === true;
-          this.state.suppressPostEditFocus = false;
-          if (suppress) {
-            this.#paintRows();
-          } else {
-            const pref = this.configManager.get().edit?.postEditNavigation?.esc || 'stay';
-            if (pref === 'move') {
-              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { tab: false, shift: false });
-            } else {
-              this.#navigateAfterCommit(rowIndex, columns.indexOf(column), { stay: true });
-            }
-          }
+          this.#paintRows();
         };
         // 1) Column-level editRenderer override
         if (typeof column.editRenderer === 'function') {
@@ -5036,14 +3866,30 @@ export class CoreGridElement extends HTMLElement {
           setTimeout(() => fallback.focus(), 0);
         }
       } else {
-        const content = this.#renderCellContent({ row, column, value, rowIndex });
+        const content = isFeatureColumn(column)
+          ? this.#renderFeatureCellContent(row, rowIndex, column)
+          : this.#renderCellContent({ row, column, value, rowIndex });
         if (content instanceof Node) {
           cell.appendChild(content);
         } else {
           cell.appendChild(document.createTextNode(content ?? ''));
         }
+        if (
+          this.state.activeCell
+          && this.state.activeCell.rowIndex === rowIndex
+          && this.state.activeCell.field === column.field
+        ) {
+          cell.classList.add('cell-active');
+          this.#attachFillHandle(cell, rowIndex, column.field);
+        }
+        cell.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (isFeatureColumn(column)) return;
+          this.#setActiveCell(rowIndex, column.field);
+          this.#paintRows();
+        });
         const startEdit = () => {
-          if (!this.#isCellEditable(column)) return;
+          if (isFeatureColumn(column) || !this.#isCellEditable(column)) return;
           this.#emit('cell-edit-start', { rowIndex, field: column.field, value });
           this.state.editing = { rowIndex, field: column.field };
           this.#paintRows();
@@ -5054,149 +3900,29 @@ export class CoreGridElement extends HTMLElement {
           }
           startEdit();
         });
-        // Ensure click also gives focus to the clicked cell for consistent UX
-        cell.addEventListener('click', (ev) => {
-          // Ignore clicks from active editors
-          if (ev.target && ev.target.closest && ev.target.closest('.grid-cell.editing')) return;
-          // If a rectangle selection exists and user clicks elsewhere, clear it
-          if (this.state.selectionRect) this.#clearSelectionOverlay();
-          cell.focus();
-        });
         cell.tabIndex = 0;
         cell.addEventListener('keydown', (ev) => {
           if (ev.key === 'F2' || ev.key === 'Enter') {
             ev.preventDefault();
             startEdit();
           }
-          // Tabbing across cells (keeps focus within grid and ensures scroll)
-          if (ev.key === 'Tab') {
-            this.#markKeyboardNav();
-            ev.preventDefault();
-            const forward = !ev.shiftKey;
-            const current = Number(cell.dataset.colindex || '1');
-            const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-            const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            let targetIndex = current + (forward ? 1 : -1);
-            let targetRow = rowEl;
-            if (targetIndex > lastIndex) {
-              targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-              targetIndex = 1;
-            } else if (targetIndex < 1) {
-              targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-              targetIndex = lastIndex;
-            }
-            const containerRow = targetRow || rowEl;
-            let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-            // Skip detail caret column if present
-            if (next && next.classList.contains('detail-column')) {
-              let idx = targetIndex + (forward ? 1 : -1);
-              const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-              if (idx < 1 || idx > last2) {
-                const altRow = forward
-                  ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                  : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-                if (altRow) {
-                  next = altRow.querySelector?.(`[data-colindex="${forward ? 1 : last2}"]`);
-                } else {
-                  next = null;
-                }
-              } else {
-                next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-              }
-            }
-            if (next) {
-              next.focus();
-              this.#scrollCellIntoView(next);
-            } else if (containerRow && containerRow !== rowEl) {
-              // fallback: focus the row itself if no cell found
-              containerRow.focus?.();
-              this.#scrollRowIntoView(containerRow);
-            } else {
-              // Virtual boundary: try to scroll to bring the next/prev row into view, then focus in RAF
-              const currentAbs = Number(rowEl.getAttribute('aria-rowindex') || '1');
-              const wantedAbs = currentAbs + (forward ? 1 : -1);
-              const delta = this.configManager.get().rowHeight * (forward ? 1 : -1);
-              if (Number.isFinite(wantedAbs) && this.$?.scroll) {
-                this.#markKeyboardNav();
-                this.$.scroll.scrollTop += delta;
-                requestAnimationFrame(() => {
-                  const row = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${wantedAbs}"]`);
-                  const trg = row?.querySelector?.(`[data-colindex="${targetIndex}"]`);
-                  if (trg) {
-                    trg.focus();
-                    this.#scrollCellIntoView(trg);
-                  }
-                });
-              }
-            }
-            return;
-          }
           // Basic cell-to-cell navigation
           if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
-            this.#markKeyboardNav();
             ev.preventDefault();
-          const current = Number(cell.dataset.colindex || '1');
-          const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-          const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-          let nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
-          let containerRow = rowEl;
-          // Wrap to next/prev row when exceeding bounds (align behavior with Tab)
-          if (nextIndex > lastIndex) {
-            containerRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-            nextIndex = 1; // selection column on next row
-          } else if (nextIndex < 1) {
-            containerRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-            nextIndex = lastIndex; // last data column on previous row
-          }
-          containerRow = containerRow || rowEl;
-          let next = containerRow.querySelector?.(`[data-colindex="${nextIndex}"]`);
-          // Skip detail caret column if present
-          if (next && next.classList.contains('detail-column')) {
-            let idx = nextIndex + (ev.key === 'ArrowLeft' ? -1 : 1);
-            const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            if (idx < 1 || idx > last2) {
-              const altRow = (ev.key === 'ArrowRight')
-                ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-              next = altRow?.querySelector?.(`[data-colindex="${ev.key === 'ArrowRight' ? 1 : last2}"]`) || null;
-            } else {
-              next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-            }
-          }
-          if (next) {
-            next.focus();
-            this.#scrollCellIntoView(next);
-          } else if (containerRow && containerRow !== rowEl) {
-            containerRow.focus?.();
-            this.#scrollRowIntoView(containerRow);
-          }
+            const current = Number(cell.dataset.colindex || '1');
+            const nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
+            const target = rowEl.querySelector(`.grid-cell,[data-field="${SELECTION_FIELD}"]`);
+            const next = rowEl.querySelector(`[data-colindex="${nextIndex}"]`);
+            if (next) next.focus();
           }
           if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-            this.#markKeyboardNav();
             ev.preventDefault();
             const current = Number(cell.dataset.colindex || '1');
             const sibling = ev.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
             if (sibling && sibling.classList.contains('grid-row')) {
               const next = sibling.querySelector(`[data-colindex="${current}"]`);
-          if (next) {
-            next.focus();
-            this.#scrollCellIntoView(next);
-          }
+              if (next) next.focus();
             }
-          }
-          if (ev.key === 'Home' || ev.key === 'End') {
-            this.#markKeyboardNav();
-            ev.preventDefault();
-            const cells = rowEl.querySelectorAll('[data-colindex]');
-            if (!cells || !cells.length) return;
-            const targetIndex = ev.key === 'Home' ? 1 : Number(cells[cells.length - 1].getAttribute('data-colindex') || cells.length);
-            const target = rowEl.querySelector(`[data-colindex="${targetIndex}"]`);
-        if (target) {
-          target.focus();
-          this.#scrollCellIntoView(target);
-        }
           }
         });
       }
@@ -5350,8 +4076,6 @@ export class CoreGridElement extends HTMLElement {
     cell.style.minWidth = `${width}px`;
     cell.style.maxWidth = `${width}px`;
     cell.style.flexBasis = `${width}px`;
-    // Programmatically focusable for arrow navigation, but not part of tab order
-    cell.tabIndex = -1;
     const detail = this.configManager.get().detail || {};
     if (detail.enabled && detail.showCaret) {
       const key = this.selectionController.getKey(row);
@@ -5362,8 +4086,6 @@ export class CoreGridElement extends HTMLElement {
       caret.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
       caret.setAttribute('aria-expanded', String(expanded));
       caret.setAttribute('aria-controls', `detail-for-${key}`);
-      // Remove from tab order to avoid double-Tab between checkbox and first data cell
-      caret.tabIndex = -1;
       caret.textContent = expanded ? '▾' : '▸';
       const stop = (ev) => {
         if (detail.caretAffectsSelection !== true) {
@@ -5398,7 +4120,7 @@ export class CoreGridElement extends HTMLElement {
     return cell;
   }
 
-  #renderGroupRow(node, rowIndex) {
+  #renderGroupRow(node) {
     const rowEl = document.createElement('div');
     rowEl.className = `grid-row group-row level-${node.level}`;
     rowEl.style.height = `${this.configManager.get().rowHeight}px`;
@@ -5406,9 +4128,6 @@ export class CoreGridElement extends HTMLElement {
     // Accessibility and focus
     rowEl.tabIndex = 0;
     rowEl.setAttribute('role', 'row');
-    if (typeof rowIndex === 'number') {
-      rowEl.setAttribute('aria-rowindex', String(rowIndex + 1));
-    }
     rowEl.setAttribute('aria-level', String((node.level ?? 0) + 1));
     rowEl.setAttribute('aria-expanded', String(this.#isGroupExpanded(node.key)));
     const expanded = this.#isGroupExpanded(node.key);
@@ -5443,19 +4162,6 @@ export class CoreGridElement extends HTMLElement {
       if (key === 'ArrowUp') {
         event.preventDefault();
         this.#focusAdjacentRow(rowEl, 'prev');
-        return;
-      }
-      if (key === 'Home') {
-        event.preventDefault();
-        const first = this.$?.virtual?.querySelector?.('.grid-row');
-        first?.focus();
-        return;
-      }
-      if (key === 'End') {
-        event.preventDefault();
-        const rows = this.$?.virtual?.querySelectorAll?.('.grid-row');
-        const last = rows && rows[rows.length - 1];
-        last?.focus();
       }
     });
     const columns = this.#getOrderedColumns();
@@ -5464,24 +4170,14 @@ export class CoreGridElement extends HTMLElement {
     const selectionEnabled = this.#shouldRenderSelectionColumn();
     const selection = this.configManager.get().selection || {};
     const groupSelectEnabled = selectionEnabled && selection.mode === 'multi' && selection.groupBehavior === 'toggle-descendants';
-    let colIndex = 1;
     if (groupSelectEnabled) {
       const selCell = document.createElement('div');
       selCell.className = 'grid-cell selection-cell pinned-left';
-      selCell.setAttribute('role', 'gridcell');
-      selCell.setAttribute('aria-colindex', String(colIndex));
-      selCell.dataset.colindex = String(colIndex);
-      selCell.tabIndex = 0;
-      colIndex += 1;
       selCell.dataset.field = SELECTION_FIELD;
       selCell.dataset.pinned = 'left';
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.className = 'selection-checkbox';
-      // i18n/ARIA
-      const selLabels = this.configManager.get().labels?.selection || {};
-      const groupAria = selLabels.groupCheckboxAria || 'Select group';
-      checkbox.setAttribute('aria-label', groupAria);
       const descendantRows = this.#getGroupLeafRows(node);
       const total = descendantRows.length;
       const selectedCount = descendantRows.reduce((acc, r) => acc + (this.selectionController.isSelected(r) ? 1 : 0), 0);
@@ -5491,107 +4187,6 @@ export class CoreGridElement extends HTMLElement {
       checkbox.addEventListener('change', () => {
         const targetSelected = checkbox.checked;
         this.selectionController.setRowsSelected(descendantRows, targetSelected);
-      });
-      // Keyboard navigation from group selection checkbox
-      checkbox.addEventListener('keydown', (e) => {
-        if (e.key === 'Tab') {
-          e.preventDefault();
-          e.stopPropagation();
-          const forward = !e.shiftKey;
-          const current = Number(selCell.dataset.colindex || '1');
-          const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-          const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-          let targetIndex = current + (forward ? 1 : -1);
-          let targetRow = rowEl;
-          if (targetIndex > lastIndex) {
-            targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-            targetIndex = 1;
-          } else if (targetIndex < 1) {
-            targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-            targetIndex = lastIndex;
-          }
-          const containerRow = targetRow || rowEl;
-          let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-          if (next && next.classList.contains('detail-column')) {
-            let idx = targetIndex + (forward ? 1 : -1);
-            const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            if (idx < 1 || idx > last2) {
-              const altRow = forward
-                ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-              next = altRow?.querySelector?.(`[data-colindex="${forward ? 1 : last2}"]`) || null;
-            } else {
-              next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-            }
-          }
-          if (next) {
-            next.focus();
-            this.#scrollCellIntoView(next);
-          } else if (containerRow && containerRow !== rowEl) {
-            containerRow.focus?.();
-            this.#scrollRowIntoView(containerRow);
-          }
-          return;
-        }
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          e.preventDefault();
-          e.stopPropagation();
-          const delta = e.key === 'ArrowLeft' ? -1 : 1;
-          const current = Number(selCell.dataset.colindex || '1');
-          const cells = Array.from(rowEl.querySelectorAll('[data-colindex]'));
-          const lastIndex = cells.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-          let targetIndex = current + delta;
-          let targetRow = rowEl;
-          if (targetIndex < 1) {
-            targetRow = rowEl.previousElementSibling?.classList?.contains('grid-row') ? rowEl.previousElementSibling : null;
-            targetIndex = lastIndex;
-          } else if (targetIndex > lastIndex) {
-            targetRow = rowEl.nextElementSibling?.classList?.contains('grid-row') ? rowEl.nextElementSibling : null;
-            targetIndex = 1;
-          }
-          const containerRow = targetRow || rowEl;
-          let next = containerRow.querySelector?.(`[data-colindex="${targetIndex}"]`);
-          if (next && next.classList.contains('detail-column')) {
-            let idx = targetIndex + delta;
-            const cells2 = Array.from(containerRow.querySelectorAll('[data-colindex]'));
-            const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-            if (idx < 1 || idx > last2) {
-              const altRow = delta > 0
-                ? (containerRow.nextElementSibling?.classList?.contains('grid-row') ? containerRow.nextElementSibling : null)
-                : (containerRow.previousElementSibling?.classList?.contains('grid-row') ? containerRow.previousElementSibling : null);
-              next = altRow?.querySelector?.(`[data-colindex="${delta > 0 ? 1 : last2}"]`) || null;
-            } else {
-              next = containerRow.querySelector?.(`[data-colindex="${idx}"]`);
-            }
-          }
-          if (next) {
-            next.focus();
-            this.#scrollCellIntoView(next);
-          } else if (containerRow && containerRow !== rowEl) {
-            containerRow.focus?.();
-            this.#scrollRowIntoView(containerRow);
-          }
-          return;
-        }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          e.stopPropagation();
-          const current = Number(selCell.dataset.colindex || '1');
-          const sibling = e.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
-          if (sibling && sibling.classList.contains('grid-row')) {
-            let next = sibling.querySelector?.(`[data-colindex="${current}"]`);
-            if (next && next.classList.contains('detail-column')) {
-              const cells2 = Array.from(sibling.querySelectorAll('[data-colindex]'));
-              const last2 = cells2.reduce((m, c) => Math.max(m, Number(c.getAttribute('data-colindex') || '1')), 1);
-              next = sibling.querySelector?.('[data-colindex="2"]') || sibling.querySelector?.(`[data-colindex="${Math.min(last2, 2)}"]`);
-            }
-            if (next) {
-              next.focus();
-              this.#scrollCellIntoView(next);
-            }
-          }
-        }
       });
       selCell.appendChild(checkbox);
       const width = this.#getSelectionColumnWidth();
@@ -5608,11 +4203,6 @@ export class CoreGridElement extends HTMLElement {
     columns.forEach((column, index) => {
       const cell = document.createElement('div');
       cell.className = 'grid-cell group-cell';
-      cell.setAttribute('role', 'gridcell');
-      cell.setAttribute('aria-colindex', String(colIndex));
-      cell.dataset.colindex = String(colIndex);
-      cell.tabIndex = 0;
-      colIndex += 1;
       this.#decoratePinnedCell(cell, column, rightBoundary);
       this.#applyColumnSizing(cell, column);
       if (column.field === node.field) {
@@ -5669,7 +4259,6 @@ export class CoreGridElement extends HTMLElement {
     while (el) {
       if (el.classList && el.classList.contains('grid-row')) {
         el.focus();
-        this.#scrollRowIntoView(el);
         return;
       }
       el = direction === 'next' ? el.nextElementSibling : el.previousElementSibling;
@@ -5694,13 +4283,24 @@ export class CoreGridElement extends HTMLElement {
 
   #decoratePinnedCell(cell, column, rightBoundary) {
     cell.dataset.pinned = column.pinned || '';
+    const inSplitPane = cell.closest(
+      '.grid-header-left, .grid-header-right, .grid-footer-left, .grid-footer-right'
+    );
     if (column.pinned === 'left') {
       cell.classList.add('pinned-left');
-      cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
+      if (!inSplitPane) {
+        cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
+      } else {
+        cell.style.left = '';
+      }
       cell.style.right = '';
     } else if (column.pinned === 'right') {
       cell.classList.add('pinned-right');
-      cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
+      if (!inSplitPane) {
+        cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
+      } else {
+        cell.style.right = '';
+      }
       cell.style.left = '';
       if (column.field === rightBoundary) {
         cell.classList.add('pin-right-boundary');
@@ -5717,20 +4317,13 @@ export class CoreGridElement extends HTMLElement {
     cell.className = 'grid-cell selection-cell pinned-left';
     cell.dataset.field = SELECTION_FIELD;
     cell.dataset.pinned = 'left';
-    // Programmatically focusable only (skip tab order to avoid double-Tab: checkbox → cell)
-    cell.tabIndex = -1;
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.className = 'selection-checkbox';
-    // i18n/ARIA
-    const selLabels = this.configManager.get().labels?.selection || {};
-    const rowAriaBase = selLabels.rowCheckboxAria || 'Select row';
-    const key = this.selectionController.getKey(row);
-    checkbox.setAttribute('aria-label', key != null ? `${rowAriaBase} ${key}` : rowAriaBase);
     checkbox.checked = this.selectionController.isSelected(row);
     checkbox.addEventListener('click', (event) => event.stopPropagation());
-    checkbox.addEventListener('change', () => {
-      this.selectionController.setRowSelected(row, checkbox.checked);
+    checkbox.addEventListener('change', (event) => {
+      this.#handleSelectionCheckboxChange(row, checkbox, event);
     });
     cell.appendChild(checkbox);
     const width = this.#getSelectionColumnWidth();
@@ -5758,6 +4351,11 @@ export class CoreGridElement extends HTMLElement {
   #commitEdit(rowIndex, field, value) {
     this.state.editing = null;
     const column = (this.configManager.getColumns() || []).find((c) => c.field === field) || {};
+    const previousRow = this.dataController.getRow(rowIndex);
+    const oldValue = previousRow ? previousRow[field] : undefined;
+    if (this.configManager.get().edit?.undo !== false && !this.#isEditControlled(column)) {
+      this.editHistory.push({ rowIndex, field, oldValue, newValue: value });
+    }
     if (this.#isEditControlled(column)) {
       const commit = () => {
         // apply mutation then emit edited
@@ -5772,46 +4370,12 @@ export class CoreGridElement extends HTMLElement {
       this.#emit('cell-edit-request', { rowIndex, field, value, commit, reject, row: this.dataController.getRow?.(rowIndex) });
       return;
     }
-    // managed: capture old value, then apply, then push to undo if changed
-    const beforeRow = this.dataController.getRow(rowIndex);
-    const beforeValue = beforeRow ? beforeRow[field] : undefined;
-    const beforeKey = beforeRow ? this.selectionController.getKey(beforeRow) : undefined;
-    const beforeOriginalIndex = beforeRow?.__originalIndex ?? rowIndex;
-    // no-op if unchanged: close editor UI but do not mutate, do not emit, do not touch stacks
-    if (beforeValue === value) {
-      this.#paintRows();
-      return;
-    }
+    // managed: apply immediately
     this.dataController.updateCell(rowIndex, field, value);
     this.#emit('cell-edited', { rowIndex, field, value });
+    this.#setActiveCell(rowIndex, field);
     this.#paintRows();
-    // Push to history timeline (managed only)
-    try {
-      if (this.state.historyApplying) { return; }
-      const editCfg = this.configManager.get().edit || {};
-      const undoCfg = editCfg.undo || {};
-      if (undoCfg.enabled !== false) {
-        if (beforeKey !== undefined && beforeKey !== null && beforeValue !== value) {
-          // truncate future
-          if (Array.isArray(this.state.history) && Number.isFinite(this.state.historyPtr)) {
-            this.state.history = this.state.history.slice(0, this.state.historyPtr);
-          } else {
-            this.state.history = [];
-            this.state.historyPtr = 0;
-          }
-          // push entry
-          const entry = { type: 'cell', key: beforeKey, field, oldValue: beforeValue, newValue: value, originalIndex: beforeOriginalIndex };
-          this.state.history.push(entry);
-          // cap depth
-          const maxDepth = typeof undoCfg.maxDepth === 'number' ? Math.max(1, undoCfg.maxDepth) : 200;
-          if (this.state.history.length > maxDepth) {
-            this.state.history.shift();
-          } else {
-            this.state.historyPtr += 1;
-          }
-        }
-      }
-    } catch {}
+    this.#renderFooter();
   }
 
   #isCellEditable(column) {
@@ -5828,27 +4392,9 @@ export class CoreGridElement extends HTMLElement {
     return mode === 'controlled';
   }
 
-  #navigateAfterCommit(rowIndex, colIndex, nav) {
-    const { tab = false, shift = false, stay = false } = nav || {};
+  #navigateAfterCommit(rowIndex, colIndex, { tab, shift }) {
     const columns = this.#getOrderedColumns();
     const isEditable = (col) => this.#isCellEditable(col);
-    // base index for data cells in DOM (accounts for selection/caret columns)
-    const selectionCol = this.#shouldRenderSelectionColumn();
-    const caretCol = this.#shouldRenderDetailCaretColumn();
-    const baseIndex = 1 + (selectionCol ? 1 : 0) + (caretCol ? 1 : 0);
-    if (stay) {
-      // Sortir l'éditeur, repeindre et refocus la même cellule
-      this.#paintRows();
-      requestAnimationFrame(() => {
-        const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-        const target = rowNode?.querySelector?.(`[data-colindex="${baseIndex + colIndex}"]`);
-        if (target) {
-          target.focus();
-          this.#scrollCellIntoView(target);
-        }
-      });
-      return;
-    }
     let nextRow = rowIndex;
     let nextCol = colIndex;
     const delta = tab ? (shift ? -1 : 1) : 1;
@@ -5867,17 +4413,6 @@ export class CoreGridElement extends HTMLElement {
       if (col && isEditable(col)) {
         this.state.editing = { rowIndex: nextRow, field: col.field };
         this.#paintRows();
-        // Focus explicite de l'éditeur (ou de la cellule) de destination
-        requestAnimationFrame(() => {
-          const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${nextRow + 1}"]`);
-          const cellNode = rowNode?.querySelector?.(`[data-colindex="${baseIndex + nextCol}"]`);
-          const editorEl = cellNode?.querySelector?.('input,select,textarea,button');
-          if (editorEl) {
-            try { editorEl.focus(); } catch {}
-          } else if (cellNode) {
-            try { cellNode.focus(); } catch {}
-          }
-        });
         return;
       }
     }
@@ -5885,26 +4420,46 @@ export class CoreGridElement extends HTMLElement {
     this.#paintRows();
   }
 
-  #handleSort(column) {
+  /**
+   * Computes the next sort model after a header click (asc → desc → off cycle per column).
+   * Additional columns stack in click order, matching managed multi-sort behaviour.
+   * @param {{ field: string }} column
+   * @returns {{ field: string, direction: 'asc'|'desc'|null, sortModel: Array<{ field: string, direction: 'asc'|'desc' }> }}
+   * @private
+   */
+  #computeNextSortModel(column) {
     const current = this.dataController.sortModel?.find((item) => item.field === column.field);
-    let nextDirection = 'asc';
-    if (current?.direction === 'asc') nextDirection = 'desc';
-    else if (current?.direction === 'desc') nextDirection = null;
-    const baseModel = (this.dataController.sortModel || []).filter((item) => item.field !== column.field);
-    const nextSortModel = baseModel.slice();
-    if (nextDirection) {
-      nextSortModel.push({ field: column.field, direction: nextDirection });
+    let direction = 'asc';
+    if (current?.direction === 'asc') direction = 'desc';
+    else if (current?.direction === 'desc') direction = null;
+    const sortModel = (this.dataController.sortModel || []).filter((item) => item.field !== column.field);
+    if (direction) {
+      sortModel.push({ field: column.field, direction });
     }
+    return { field: column.field, direction, sortModel };
+  }
+
+  /**
+   * Handles a sort header click.
+   * Emits `sort-request` with `{ field, direction, sortModel, model }` in controlled mode.
+   * @param {{ field: string }} column
+   * @private
+   */
+  #handleSort(column) {
+    if (isFeatureColumn(column) || column.sortable === false) return;
+    const { field, direction, sortModel } = this.#computeNextSortModel(column);
+    this.dataController.setSortModel(sortModel);
     if (this.configManager.get().sortMode === 'controlled') {
-      this.#emit('sort-request', { field: column.field, direction: nextDirection, sortModel: nextSortModel });
-      return;
+      this.#emit('sort-request', { field, direction, sortModel, model: sortModel });
     }
-    this.dataController.setSortModel(nextSortModel);
     this.#render();
   }
 
   #getOrderedColumns() {
-    const columns = this.configManager.getColumns();
+    const columns = injectFeatureColumns(
+      this.configManager.getColumns(),
+      this.configManager.get().featureColumns
+    );
     const order = this.state.columnOrder;
     let ordered = order.length
       ? order.map((field) => columns.find((column) => column.field === field)).filter(Boolean)
@@ -6027,15 +4582,15 @@ export class CoreGridElement extends HTMLElement {
 
   #getDisplayRows() {
     const base = (() => {
-    if (this.#isGroupingEnabled()) {
-      return this.#getGroupedDisplayRows();
-    }
-    if (this.configManager.get().pagination?.enabled === false) {
-      return this.dataController.getRows();
-    }
-    return this.paginationController.mode === 'managed'
-      ? this.paginationController.getPageRows()
-      : this.dataController.getRows();
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
     })();
     const detail = this.configManager.get().detail || {};
     if (!detail.enabled) return base;
@@ -6059,9 +4614,7 @@ export class CoreGridElement extends HTMLElement {
   #handleResizeMove(event) {
     if (!this.resizing) return;
     const delta = event.clientX - this.resizing.startX;
-    // Enforce a minimum width that guarantees header label + icons remain visible
-    const headerMin = this.#computeHeaderMinWidth(this.resizing.column.field);
-    const width = Math.max(headerMin, Math.max(60, this.resizing.startWidth + delta));
+    const width = Math.max(60, this.resizing.startWidth + delta);
     this.resizing.column.width = width;
     this.#renderHeader();
     this.#applyPinnedOffsets();
@@ -6082,13 +4635,6 @@ export class CoreGridElement extends HTMLElement {
   #bindResizeHandle(cell, column) {
     const handle = cell.querySelector('.resize-handle');
     handle.addEventListener('mousedown', (event) => {
-      // Detect double-click early on mousedown to trigger auto-fit reliably
-      if (event.detail && event.detail >= 2) {
-        event.preventDefault();
-        event.stopPropagation();
-        this.#autoFitColumn(column.field);
-        return;
-      }
       event.stopPropagation();
       this.columnDragLocked = true;
       this.resizing = { column, startX: event.clientX, startWidth: column.width || cell.offsetWidth };
@@ -6097,69 +4643,6 @@ export class CoreGridElement extends HTMLElement {
       window.addEventListener('mousemove', this.boundResizeMove);
       window.addEventListener('mouseup', this.boundResizeEnd);
     });
-    handle.addEventListener('dblclick', (event) => {
-      event.stopPropagation();
-      this.#autoFitColumn(column.field);
-    });
-  }
-
-  /**
-   * Computes the minimal width required to fully display the header label and affordances.
-   * This mirrors the auto-fit header accounting (label + icons + paddings + resize handle).
-   * @param {string} field
-   * @returns {number} minimum width in pixels
-   * @private
-   */
-  #computeHeaderMinWidth(field) {
-    try {
-      const cell = this.$?.header?.querySelector?.(`.grid-header-cell[data-field="${field}"]`);
-      if (!cell) {
-        // fallback: label only + generic paddings + handle
-        const font = getComputedStyle(this.$.root).font;
-        const measure = document.createElement('span');
-        measure.style.position = 'absolute';
-        measure.style.visibility = 'hidden';
-        measure.style.whiteSpace = 'nowrap';
-        measure.style.left = '-10000px';
-        measure.style.top = '0';
-        measure.style.font = font;
-        measure.textContent = String(field || '');
-        document.body.appendChild(measure);
-        const w = measure.offsetWidth;
-        measure.remove();
-        return Math.ceil(w + 16 + 16 + 5);
-      }
-      const cs = getComputedStyle(cell);
-      const padL = parseFloat(cs.paddingLeft) || 0;
-      const padR = parseFloat(cs.paddingRight) || 0;
-      const handle = cell.querySelector('.resize-handle');
-      const handleW = handle ? (handle.getBoundingClientRect().width || 5) : 5;
-      const afford = cell.querySelector('.column-affordances');
-      const affordW = afford ? (afford.getBoundingClientRect().width || 0) : 0;
-      // Prefer direct measurement of the label element if present
-      const labelEl = cell.querySelector('.label');
-      let labelW = 0;
-      if (labelEl && labelEl.getBoundingClientRect) {
-        labelW = labelEl.getBoundingClientRect().width || 0;
-      } else {
-        const font = getComputedStyle(this.$.root).font;
-        const meas = document.createElement('span');
-        meas.style.position = 'absolute';
-        meas.style.visibility = 'hidden';
-        meas.style.whiteSpace = 'nowrap';
-        meas.style.left = '-10000px';
-        meas.style.top = '0';
-        meas.style.font = font;
-        const col = (this.configManager.getColumns() || []).find((c) => c.field === field) || {};
-        meas.textContent = String(col.headerName || field || '');
-        document.body.appendChild(meas);
-        labelW = meas.offsetWidth || 0;
-        meas.remove();
-      }
-      return Math.ceil(labelW + affordW + padL + padR + handleW);
-    } catch {
-      return 60;
-    }
   }
 
   #bindColumnDrag(cell) {
@@ -6238,285 +4721,6 @@ export class CoreGridElement extends HTMLElement {
       bubbles: false,
       composed: false
     }));
-  }
-
-  #focusCell(rowIndex, field) {
-    return;
-  }
-
-  #inferFocusFromDOM(startEl) {
-    return null;
-  }
-
-  /**
-   * Public API: set post-edit navigation behavior.
-   * @param {{ enter?: 'stay'|'move', esc?: 'stay'|'move' }} behavior
-   */
-  setEditNavigation(behavior = {}) {
-    const edit = this.configManager.get().edit || {};
-    const current = edit.postEditNavigation || {};
-    const next = {
-      ...current,
-      ...(typeof behavior.enter === 'string' ? { enter: behavior.enter } : {}),
-      ...(typeof behavior.esc === 'string' ? { esc: behavior.esc } : {})
-    };
-    this.configManager.update({ edit: { ...edit, postEditNavigation: next } });
-  }
-
-  /**
-   * Public API: can undo/redo
-   */
-  canUndo() {
-    const p = this.state.historyPtr ?? 0;
-    const h = this.state.history || [];
-    if (p > 0 && h.length) return true;
-    return Array.isArray(this.state.undoStack) && this.state.undoStack.length > 0;
-  }
-  canRedo() {
-    const p = this.state.historyPtr ?? 0;
-    const h = this.state.history || [];
-    if (p < h.length && h.length) return true;
-    return Array.isArray(this.state.redoStack) && this.state.redoStack.length > 0;
-  }
-  clearHistory() {
-    this.state.history = [];
-    this.state.historyPtr = 0;
-    this.state.undoStack = [];
-    this.state.redoStack = [];
-  }
-
-  /**
-   * Public API: enable/disable undo/redo hotkeys at runtime.
-   * @param {boolean} enabled
-   */
-  setUndoHotkeys(enabled = true) {
-    const edit = this.configManager.get().edit || {};
-    const undo = edit.undo || {};
-    this.configManager.update({ edit: { ...edit, undo: { ...undo, hotkeys: !!enabled } } });
-  }
-
-  /**
-   * Public API: enable/disable click-to-select on rows at runtime.
-   * @param {boolean} enabled
-   */
-  setClickToSelect(enabled = true) {
-    const sel = this.configManager.get().selection || {};
-    this.configManager.update({ selection: { ...sel, clickToSelect: !!enabled } });
-  }
-
-  /**
-   * Public API: undo last managed edit
-   */
-  undo() {
-    const editCfg = this.configManager.get().edit || {};
-    if (editCfg.mode === 'controlled') return; // skip in controlled
-    // Timeline-first
-    const hist = this.state.history || [];
-    const ptr = this.state.historyPtr ?? 0;
-    if (ptr > 0 && hist.length) {
-      const entry = hist[ptr - 1];
-      if (!entry) return;
-      this.state.historyApplying = true;
-      try {
-        if (entry.type === 'batch' && Array.isArray(entry.items)) {
-          const curRows = this.dataController.getRows?.() || [];
-          for (const it of entry.items) {
-            let rowIndex = -1;
-            for (let i = 0; i < curRows.length; i += 1) {
-              if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
-            }
-            if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
-              rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
-            }
-            if (rowIndex === -1) continue;
-            this.dataController.updateCell(rowIndex, it.field, it.oldValue);
-            this.#emit('cell-edited', { rowIndex, field: it.field, value: it.oldValue });
-          }
-        } else if (entry.type === 'cell') {
-          const rows = this.dataController.getRows() || [];
-          let rowIndex = -1;
-          for (let i = 0; i < rows.length; i += 1) {
-            if (this.selectionController.getKey(rows[i]) === entry.key) { rowIndex = i; break; }
-          }
-          if (rowIndex === -1 && Number.isFinite(entry.originalIndex)) {
-            rowIndex = Math.min(rows.length - 1, Math.max(0, entry.originalIndex));
-          }
-          if (rowIndex !== -1) {
-            this.dataController.updateCell(rowIndex, entry.field, entry.oldValue);
-            this.#emit('cell-edited', { rowIndex, field: entry.field, value: entry.oldValue });
-          }
-        }
-      } finally {
-        this.state.historyApplying = false;
-      }
-      this.state.historyPtr = ptr - 1;
-      this.repaint();
-      return;
-    }
-    // Fallback legacy stacks
-    if (!this.canUndo()) return;
-    const entry = this.state.undoStack.pop();
-    if (!entry) return;
-    // Batch undo
-    if (entry.type === 'batch' && Array.isArray(entry.items)) {
-      const inverse = { type: 'batch', items: entry.items.map(it => ({ ...it, oldValue: it.newValue, newValue: it.oldValue })) };
-      this.state.redoStack.push(inverse);
-      this.state.historyApplying = true;
-      try {
-        const curRows = this.dataController.getRows?.() || [];
-        for (const it of entry.items) {
-          let rowIndex = -1;
-          for (let i = 0; i < curRows.length; i += 1) {
-            if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
-          }
-          if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
-            rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
-          }
-          if (rowIndex === -1) continue;
-          this.dataController.updateCell(rowIndex, it.field, it.oldValue);
-          this.#emit('cell-edited', { rowIndex, field: it.field, value: it.oldValue });
-        }
-      } finally {
-        this.state.historyApplying = false;
-      }
-      this.repaint();
-      return;
-    }
-    const { key, field, oldValue, newValue, originalIndex } = entry;
-    // find row index by key in current view
-    const rows = this.dataController.getRows() || [];
-    let rowIndex = -1;
-    for (let i = 0; i < rows.length; i += 1) {
-      if (this.selectionController.getKey(rows[i]) === key) { rowIndex = i; break; }
-    }
-    if (rowIndex === -1 && Number.isFinite(originalIndex)) {
-      rowIndex = Math.min(rows.length - 1, Math.max(0, originalIndex));
-    }
-    if (rowIndex === -1) return;
-    // push original entry to redo (not inverted)
-    this.state.redoStack.push(entry);
-    // apply old value
-    this.state.historyApplying = true;
-    try {
-      this.dataController.updateCell(rowIndex, field, oldValue);
-      this.#emit('cell-edited', { rowIndex, field, value: oldValue });
-    } finally {
-      this.state.historyApplying = false;
-    }
-    this.repaint();
-    // Refocus la cellule concernée pour clarté
-    requestAnimationFrame(() => {
-      const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-      const cellNode = rowNode?.querySelector?.(`.grid-cell[data-field="${field}"]`);
-      if (cellNode?.focus) cellNode.focus();
-      if (cellNode) this.#scrollCellIntoView(cellNode);
-    });
-  }
-
-  /**
-   * Public API: redo managed edit
-   */
-  redo() {
-    const editCfg = this.configManager.get().edit || {};
-    if (editCfg.mode === 'controlled') return;
-    // Timeline-first
-    const hist = this.state.history || [];
-    const ptr = this.state.historyPtr ?? 0;
-    if (ptr < hist.length && hist.length) {
-      const entry = hist[ptr];
-      if (!entry) return;
-      this.state.historyApplying = true;
-      try {
-        if (entry.type === 'batch' && Array.isArray(entry.items)) {
-          const curRows = this.dataController.getRows?.() || [];
-          for (const it of entry.items) {
-            let rowIndex = -1;
-            for (let i = 0; i < curRows.length; i += 1) {
-              if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
-            }
-            if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
-              rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
-            }
-            if (rowIndex === -1) continue;
-            this.dataController.updateCell(rowIndex, it.field, it.newValue);
-            this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
-          }
-        } else if (entry.type === 'cell') {
-          const rows = this.dataController.getRows() || [];
-          let rowIndex = -1;
-          for (let i = 0; i < rows.length; i += 1) {
-            if (this.selectionController.getKey(rows[i]) === entry.key) { rowIndex = i; break; }
-          }
-          if (rowIndex === -1 && Number.isFinite(entry.originalIndex)) {
-            rowIndex = Math.min(rows.length - 1, Math.max(0, entry.originalIndex));
-          }
-          if (rowIndex !== -1) {
-            this.dataController.updateCell(rowIndex, entry.field, entry.newValue);
-            this.#emit('cell-edited', { rowIndex, field: entry.field, value: entry.newValue });
-          }
-        }
-      } finally {
-        this.state.historyApplying = false;
-      }
-      this.state.historyPtr = ptr + 1;
-      this.repaint();
-      return;
-    }
-    // Fallback legacy stacks
-    if (!this.canRedo()) return;
-    const entry = this.state.redoStack.pop();
-    if (!entry) return;
-    // Batch redo
-    if (entry.type === 'batch' && Array.isArray(entry.items)) {
-      const inverse = { type: 'batch', items: entry.items.map(it => ({ ...it, oldValue: it.newValue, newValue: it.oldValue })) };
-      this.state.undoStack.push(inverse);
-      this.state.historyApplying = true;
-      try {
-        const curRows = this.dataController.getRows?.() || [];
-        for (const it of entry.items) {
-          let rowIndex = -1;
-          for (let i = 0; i < curRows.length; i += 1) {
-            if (this.selectionController.getKey(curRows[i]) === it.key) { rowIndex = i; break; }
-          }
-          if (rowIndex === -1 && Number.isFinite(it.originalIndex)) {
-            rowIndex = Math.min(curRows.length - 1, Math.max(0, it.originalIndex));
-          }
-          if (rowIndex === -1) continue;
-          this.dataController.updateCell(rowIndex, it.field, it.newValue);
-          this.#emit('cell-edited', { rowIndex, field: it.field, value: it.newValue });
-        }
-      } finally {
-        this.state.historyApplying = false;
-      }
-      this.repaint();
-      return;
-    }
-    const { key, field, oldValue, newValue, originalIndex } = entry;
-    const rows = this.dataController.getRows() || [];
-    let rowIndex = -1;
-    for (let i = 0; i < rows.length; i += 1) {
-      if (this.selectionController.getKey(rows[i]) === key) { rowIndex = i; break; }
-    }
-    if (rowIndex === -1 && Number.isFinite(originalIndex)) {
-      rowIndex = Math.min(rows.length - 1, Math.max(0, originalIndex));
-    }
-    if (rowIndex === -1) return;
-    // push original entry back to undo (not inverted)
-    this.state.undoStack.push(entry);
-    this.state.historyApplying = true;
-    try {
-      this.dataController.updateCell(rowIndex, field, newValue);
-      this.#emit('cell-edited', { rowIndex, field, value: newValue });
-    } finally {
-      this.state.historyApplying = false;
-    }
-    this.repaint();
-    requestAnimationFrame(() => {
-      const rowNode = this.$?.virtual?.querySelector?.(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
-      const cellNode = rowNode?.querySelector?.(`.grid-cell[data-field="${field}"]`);
-      if (cellNode?.focus) cellNode.focus();
-      if (cellNode) this.#scrollCellIntoView(cellNode);
-    });
   }
 }
 

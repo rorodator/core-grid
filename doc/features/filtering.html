@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/filtering">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Column filters are built into the grid header: open the funnel icon on any filterable column,
+  or drive filters programmatically with <code>setFilterModel</code>. MyGRID ships several filter
+  types — single-value lists, <strong>multi-select</strong> (checkbox lists with search),
+  and numeric ranges — in an Excel-style popover.
+</p>
+
+<h2>Filter types in this demo</h2>
+<ul>
+  <li><strong>Sector</strong> — <code>multi-select-advanced</code>: search, select all/clear, operator <code>in</code>.</li>
+  <li><strong>Rating</strong> — <code>multi-checkbox</code>: compact checkbox list without search.</li>
+  <li><strong>Country</strong> — <code>options</code>: single-value pick list.</li>
+  <li><strong>Price</strong> — <code>number-range</code>: min/max bounds.</li>
+</ul>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">
+  Click a header filter icon, or use the buttons below. Multi-select filters accept an array of values
+  with <code>operator: 'in'</code>.
+</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, sampleColumns, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Advanced filtering', page: 'features/filtering' });
+const columns = sampleColumns().map((c) => ({
+  ...c,
+  filterable: ['sector', 'price', 'country', 'rating'].includes(c.field),
+  filterType: c.field === 'sector' ? 'multi-select-advanced'
+    : c.field === 'rating' ? 'multi-checkbox'
+    : c.field === 'price' ? 'number-range'
+    : 'options'
+}));
+const grid = mountGrid('demo', { columns });
+renderDemoActions([
+  { label: 'Multi: Tech + Finance', onClick: () => {
+    grid.setFilterModel({
+      sector: { field: 'sector', value: ['Tech', 'Finance'], operator: 'in', type: 'multi-select-advanced' }
+    });
+    return `Multi-select applied · model: ${JSON.stringify(grid.getFilterModel())}`;
+  }},
+  { label: 'Multi rating: AAA + AA', onClick: () => {
+    grid.setFilterModel({
+      rating: { field: 'rating', value: ['AAA', 'AA'], operator: 'in', type: 'multi-checkbox' }
+    });
+    return 'Rating multi-checkbox filter applied';
+  }},
+  { label: 'Sector = Tech (single)', onClick: () => {
+    grid.setFilterModel({ sector: { field: 'sector', value: 'Tech', operator: 'equals', type: 'text' } });
+    return `Filtered rows · model: ${JSON.stringify(grid.getFilterModel())}`;
+  }},
+  { label: 'Price > 250', onClick: () => {
+    grid.setFilterModel({ price: { field: 'price', value: 250, operator: 'greaterThan', type: 'number' } });
+    return 'Filter price &gt; 250 applied';
+  }},
+  { label: 'Country = FR', onClick: () => {
+    grid.setFilterModel({ country: { field: 'country', value: 'FR', operator: 'equals', type: 'text' } });
+    return 'Filter country = FR';
+  }},
+  { label: 'Clear all filters', onClick: () => { grid.clearAllFilters(); return 'All filters cleared'; } }
+]);
+setDemoStatus('200 rows · multi-select on Sector & Rating · open header icons to try the popovers.');
+renderCodeBlocks(`columns: [
+  { field: 'sector', filterable: true, filterType: 'multi-select-advanced' },
+  { field: 'rating', filterable: true, filterType: 'multi-checkbox' },
+  { field: 'price', filterable: true, filterType: 'number-range' }
+]`, `// Multi-select via API (operator 'in')
+grid.setFilterModel({
+  sector: { value: ['Tech', 'Finance'], operator: 'in', type: 'multi-select-advanced' }
+});
+grid.clearAllFilters();
+grid.saveFilterPreset('desk');
+grid.loadFilterPreset('desk');`);
+</script>
+</body></html>

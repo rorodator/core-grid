@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/sorting">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Sorting can run entirely on the client (<strong>managed</strong> mode) or be delegated to your backend
+  (<strong>controlled</strong> mode). Header clicks cycle asc → desc → off and can stack multiple columns
+  for compound sort keys — typical when sorting by sector then by price within each sector.
+</p>
+
+<h2>Managed vs controlled</h2>
+<ul>
+  <li><strong>Managed</strong> — the grid re-orders the in-memory dataset using <code>setSortModel</code> or header clicks.</li>
+  <li><strong>Controlled</strong> — header clicks emit <code>sort-request</code> with the full <code>sortModel</code>; you fetch sorted data and call <code>setData</code>.</li>
+</ul>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Click column headers to stack sort criteria, or use the buttons to drive the API.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Multi-column sorting', page: 'features/sorting' });
+const grid = mountGrid('demo', { sortMode: 'managed' });
+renderDemoActions([
+  { label: 'Sort price ↓', onClick: () => { grid.setSortModel([{ field: 'price', direction: 'desc' }]); return `sortModel: ${JSON.stringify(grid.getSortModel())}`; } },
+  { label: 'Sort name ↑', onClick: () => { grid.setSortModel([{ field: 'name', direction: 'asc' }]); return `sortModel: ${JSON.stringify(grid.getSortModel())}`; } },
+  { label: 'Sort sector + price', onClick: () => { grid.setSortModel([{ field: 'sector', direction: 'asc' }, { field: 'price', direction: 'desc' }]); return 'Multi-criteria sort applied'; } },
+  { label: 'Clear sort', onClick: () => { grid.setSortModel([]); return 'Sort cleared'; } }
+]);
+setDemoStatus('200 rows · virtual scroll · sort via headers or buttons.');
+renderCodeBlocks(`grid.setConfig({ sortMode: 'managed', columns, data });
+// Header clicks: asc → desc → off (stacks criteria)`, `grid.setSortModel([{ field: 'price', direction: 'desc' }]);
+// Controlled mode:
+grid.updateConfig({ sortMode: 'controlled' });
+grid.addEventListener('sort-request', ({ detail }) => applySort(detail.sortModel));`);
+</script>
+</body></html>

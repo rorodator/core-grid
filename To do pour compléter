@@ -1,16 +1,20 @@
-Tri/Filtre/Sort multi-colonnes en mode contrôlé
-Colonnes “features”
-Résize colonne avec double‑clic pour “auto‑fit”.
-Frozen rows/columns supplémentaires si besoin.
-Performance et diagnostics
-Benchmarks avec gros datasets (100k+) et profiling.
-Pagination/infini
-Mode “infinite scroll” (fetch à la volée) en plus de la pagination classique (événement data-request avec offset/limit).
-Sélection
-Range selection via Shift+click.
-Multi‑selection via drag “rubber band” (optionnelle).
-Ligne de statut/summary
-Footer “sum/avg/min/max” par colonne (client) avec possibilité d’override via summaryRenderer.
-Variables pour spacing/typography globales documentées.
+Fait :
+- Tri/Filtre/Sort multi-colonnes en mode contrôlé
+- Pagination/infinie (infinite scroll + appendRows)
+- Range selection Shift+click
+- Footer summary (sum/avg/min/max)
+- Rubber band selection (optionnelle)
+- Fill handle
+- Colonnes features (row numbers + featureRenderer)
+- Frozen rows (top)
+- setThemePreset + tokens spacing/typography
+- Clipboard Ctrl+C/V + undo/redo édition
+- Benchmark demo + state demo
+- Tests Jest
 
-Fill handle
+Reste (hors scope doc VitePress — à retirer séparément) :
+- Rubber band polish / sélection rectangulaire par colonnes
+- Tree data mode
+- Système de plugins
+- Colonnes features avancées (actions pinned factory)
+- Profiling automatisé CI

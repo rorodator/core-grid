@@ -1,29 +1,28 @@
-# MyGRID — Core Grid
+# MyGRID Custom Element
 
-MyGRID est un Web Component moderne (`<core-grid>`) pour construire des grilles rapides et puissantes, avec une API de configuration simple et prédictible.
-
-## Caractéristiques
-
-- Virtualisation (scroll fluide sur gros volumes)
-- Épinglage gauche/droite, auto‑resize, redimension par poignée
-- Sélection single/multi + rectangle (handles)
-- Édition inline (texte, nombre, select, checkbox, date), Undo/Redo
-- Filtres intégrés (texte, number/date range, options, multi‑select), opérateurs prévisibles
-- Tri multi‑critères et pagination (managed/controlled)
-- Grouping avec agrégats et navigation en arbre
-- Export CSV/XLS respectant visibilité/formatters
-- Thèmes (light/dark/BNP) et i18n (en/fr)
+Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-grid>`) visant des cas d'usage financiers exigeants.
 
 ## Scripts
 
-- `npm run build` : produit `dist/core-grid.js`
-- `npm run dev` : lance la démo sous Webpack Dev Server
-- `npm run test` : tests unitaires (Jest)
-- `npm run lint` : ESLint
-- `npm run docs:dev` / `docs:build` / `docs:serve` : site de documentation (`/doc`)
-- `npm run docs:api` : génère la référence API (JSDoc) dans `/doc/api`
+- `npm run dev` : lance Webpack Dev Server avec la page de démonstration (`demo/`).
+- `npm run build` : produit `dist/core-grid.js` (bundle ES module) et `dist/core-grid.debug.js`.
+- `npm run test` : exécute la suite Jest (unitaires).
+- `npm run lint` : vérifie le code avec ESLint.
+- `npm run docs` : génère la documentation JSDoc HTML dans `./docs`.
+- `npm run doc:prepare` : build + copie `core-grid.js` dans `doc/assets/vendor/`.
+- `npm run doc:serve` : sert le site statique `doc/` sur le port 4173.
 
-## Démarrage rapide
+## Structure
+
+- `src/` : code du composant, services (virtualisation, export, logging) et styles.
+- `demo/` : page de démonstration interactive et documentation rapide (ouvre `demo/index.html` après `npm run dev` ou `npm run build` pour disposer de `dist/`).
+- `index.html` : page de test minimale chargée directement depuis `dist/`.
+- `tests/` : tests unitaires + helpers.
+- `dist/` : bundles générés (non versionnés).
+- `doc/` : documentation statique (site HTML arborescent, demos live).
+- `docs/` : référence JSDoc générée (`npm run docs`).
+
+## Utilisation rapide
 
 ```html
 <script type="module" src="./dist/core-grid.js"></script>
@@ -32,109 +31,96 @@ MyGRID est un Web Component moderne (`<core-grid>`) pour construire des grilles 
   const grid = document.getElementById('portfolio-grid');
   grid.setConfig({
     columns: [
-      { field: 'symbol', headerName: 'Symbol', width: 120, pinned: 'left', enablePinning: false },
-      { field: 'name', headerName: 'Name', width: 220 },
-      { field: 'price', headerName: 'Price', formatter: ({ value }) => `€${Number(value).toFixed(2)}` }
+      { field: 'symbol', headerName: 'Symbole' },
+      { field: 'price', headerName: 'Prix', formatter: ({ value }) => value.toFixed(2) }
     ],
-    data: [{ id: 1, symbol: 'SYM001', name: 'Company 1', price: 12.34 }],
-    selection: { mode: 'single', showCheckboxes: false, primaryKey: 'id' },
-    themePreset: 'light',
-    locale: 'en'
+    data: [{ symbol: 'ABC', price: 12.34 }]
   });
 </script>
 ```
 
-## Documentation
+## Pages de test
 
-- Site interactif (VitePress) : `npm run docs:dev` puis ouvre `http://localhost:5173`
-- Build: `npm run docs:build` puis `npm run docs:serve`
-- Référence API (JSDoc) : `npm run docs:api` (HTML généré dans `/doc/api`)
-
-## API (aperçu)
-
-- `setConfig(config)`, `updateConfig(partial)`, `setData(rows, { controlled? })`, `setColumns(cols)`
-- `pinColumn(field, 'left'|'right')`, `unpinColumn(field)`
-- `enablePagination()`, `disablePagination()`
-- `setLanguage(locale)`, `setThemePreset('light'|'dark'|'bnp')`, `setTheme(tokens)`
-- `registerEditor(type, renderer)`, `repaint()`
-- `getSelectedKeys()`, `selectAllRows()`, `clearSelection()`
-
-Événements clés : `selection-changed`, `page-request` (controlled), `page-changed`, `column-pin-change`, `column-resize`, `grid-log`.
-
-Pour des exemples détaillés et des démos interactives, consulte la doc dans `/doc`.
-
-## Accessibilité (A11y)
-
-- Rôles et attributs
-  - Conteneur des lignes: `role="treegrid"`, alimente `aria-colcount` et `aria-rowcount`.
-  - Lignes: `role="row"`, `aria-rowindex`.
-  - Lignes de groupe: `role="row"`, `aria-level` (niveau), `aria-expanded` (état).
-  - Cellules: `role="gridcell"`, `aria-colindex`, navigation “roving” par `tabIndex`.
-- Clavier
-  - Groupes: Enter/Espace (toggle), →/← (ouvrir/fermer), ↑/↓ (ligne précédente/suivante), Home/End (première/dernière ligne).
-  - Cellules: F2/Enter (éditer), ←/→ (cellule précédente/suivante), ↑/↓ (même colonne ligne précédente/suivante), Home/End (première/dernière cellule de la ligne).
-- Focus management
-  - Les lignes de groupe et cellules sont focusables (tabIndex géré); la navigation conserve l’alignement par `data-colindex`.
-- Notes
-  - Les attributs ARIA se mettent à jour lors des repaints (ex: expansion de groupes).
+- `demo/index.html` : démo complète client/server. Lancez `npm run dev` (qui écrit aussi dans `dist/`) ou `npm run build` avant d’ouvrir le fichier directement.
+- `index.html` : page minimale. Nécessite également la présence du bundle dans `dist/` (via `npm run build`).
+- `demo/grouping.html` : démo dédiée au regroupement multi-niveaux et aux agrégations.
+- `demo/master-detail.html` : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).
+- `demo/editing.html` : démo dédiée à l’édition inline et aux éditeurs extensibles.
+- `demo/state.html` : persistance d’état (`getState` / `setState`) avec localStorage.
+- `demo/benchmark.html` : benchmark virtual scroll (100k+ lignes).
 
 ## Modes supportés
 
 - **Client-side (managed)** : pagination/tri/filtre opérés dans la grille avec virtualisation.
 - **Server-side (controlled)** : la grille émet des requêtes (`onPageRequest`, `onFilterRequest`, `onSortRequest`) et reçoit les données déjà filtrées.
-- **Configuration dynamique** : `setConfig`, `updateColumns`, `setLabels`, `setLanguage`, `setTheme`, `export({ type: 'csv' | 'xls' })`, etc.
+- **Configuration dynamique** : `setConfig`, `updateColumns`, `setLabels`, `setLanguage`, `setTheme`, `setThemePreset`, `export({ type: 'csv' | 'xls' })`, etc.
 
-### Tri / Filtre en mode contrôlé
+## Tri multi-colonnes
 
-- Tri:
-  - Click sur header appelle `sort-request` au lieu d’appliquer le tri.
-  - Payload: `{ field, direction, sortModel }` (modèle complet proposé après clic).
-  - À l’app: recalculer les données et renvoyer via `setData(rows, { controlled: true })`, puis `grid.updateConfig({ pagination: {...} })` si besoin.
-- Filtres:
-  - Application/clear émet `filter-request` avec `{ field, filter, model }` (modèle complet).
-  - À l’app: effectuer le filtrage et renvoyer les données/pagination.
+- **Managed** : cliquer successivement sur plusieurs en-têtes empile les critères (cycle asc → desc → off par colonne). L’ordre des clics définit la priorité.
+- **Controlled** : même interaction UI ; la grille met à jour les indicateurs localement et émet `sort-request` avec le modèle complet :
+  - `detail.field` / `detail.direction` : colonne cliquée et prochaine direction (`null` si retirée)
+  - `detail.sortModel` / `detail.model` : tableau complet `[{ field, direction }, …]`
+- API : `grid.setSortModel(model)`, `grid.getSortModel()`. En mode controlled, `setSortModel` ne trie pas les lignes (le backend reste source de vérité).
 
-## State & persistence
+Exemple controlled :
 
-- `getState()` / `setState(snapshot)` couvrent:
-  - Colonnes (ordre, widths, hidden, pinned), tri (sortModel), filtres (filterModel)
-  - Grouping (enabled, columns, expandedKeys, filterText, filterBy, filterNormalize)
-  - Master/Detail (enabled, openKeys), Pagination (enabled, page, pageSize), Sélection (keys)
-- Configuration:
-  - `state.persist: boolean` active l’auto‑persistance
-  - `state.include?: string[]` / `state.exclude?: string[]` sous‑ensembles: `['columns','sorting','filters','grouping','detail','pagination','selection']`
-  - `state.key?: string` clé de stockage (ex: par écran/utilisateur)
-  - `state.debounceMs?: number` (250 par défaut) anti‑bruit pour ne sauver qu’après la dernière interaction
-  - `state.storage?: 'local'|'custom'` (défaut 'local')
-  - `state.save?: (snapshot, { key }) => Promise<void>` / `state.load?: ({ key }) => Promise<snapshot|null>` si `storage='custom'`
-- Événements:
-  - `state-change` ({ snapshot, changed }) émis sur mutation d’état (colonnes/tri/filtres/…)
-  - `state-save` ({ snapshot, key }) juste avant écriture
-  - `state-load` ({ snapshot, key }) après restauration
-- APIs:
-  - `saveState({ key? })`, `loadState({ key? })`, `setStatePolicy({ ... })`
-- Exemple (localStorage):
 ```js
-grid.setConfig({
-  state: {
-    persist: true,
-    key: 'portfolio:grid',
-    include: ['columns','sorting','filters','grouping','pagination','selection'],
-    debounceMs: 300,
-    storage: 'local'
-  }
+grid.updateConfig({ sortMode: 'controlled' });
+grid.addEventListener('sort-request', ({ detail }) => {
+  const sorts = detail.sortModel || detail.model || [];
+  fetchRows({ sorts }).then((rows) => grid.setData(rows, { controlled: true }));
 });
 ```
-- Exemple (backend custom):
+
+## Sélection avancée
+
+- **Select all** : la checkbox d’en-tête ouvre un menu (toutes les lignes, page courante, etc.). API : `grid.selectAllRows()` sélectionne **tout le dataset**.
+- **Shift+click** (multi) : sur une ligne ou une checkbox, sélectionne la plage entre l’ancre et la ligne cliquée.
+- **Rubber band** (multi) : `selection.rubberBand: true` — glisser dans la zone de données pour sélectionner une plage de lignes.
+
+## Colonnes features & lignes figées
+
+- **Numéros de ligne** : `featureColumns: { rowNumbers: { enabled: true, width: 48, pinned: 'left', startAt: 1 } }`.
+- **Renderer custom** : colonne avec `feature: 'custom'` et `featureRenderer({ row, rowIndex, column, grid })`.
+- **Lignes figées** : `frozenRows: { top: 1 }` épingle les N premières lignes visibles sous l’en-tête.
+
+## Thèmes & tokens
+
+- Presets : `grid.setThemePreset('light' | 'dark' | 'bnp')`.
+- Tokens spacing/typography : `--core-grid-spacing-xs|sm|md|lg`, `--core-grid-line-height`, `--core-grid-radius-sm|md`, etc.
+- Override fin : `grid.setTheme({ '--core-grid-accent': '#2563eb' })`.
+
+## Édition avancée
+
+- **Fill handle** : `edit.fillHandle: true` — poignée sur la cellule active, glisser vers le bas pour recopier la valeur.
+- **Undo/Redo** : `edit.undo: true` (défaut) — `Ctrl/Cmd+Z` / `Ctrl/Cmd+Y` en mode managed ; API `grid.undoEdit()` / `grid.redoEdit()`.
+- **Clipboard** : `clipboard.enabled: true` — `Ctrl/Cmd+C` exporte la sélection en TSV ; `Ctrl/Cmd+V` colle à partir de la cellule active.
+
+## Footer summary
+
+- Activer via `summary: { enabled: true, scope: 'filtered' | 'page' | 'selection' }`.
+- Par colonne : `summary: 'sum' | 'avg' | 'min' | 'max'` ou fonction custom `summary: ({ rows, field }) => …`.
+- Override global ou par colonne : `summaryRenderer({ rows, field, column, value })`.
+
+## Infinite scroll
+
+- Config : `infiniteScroll: { enabled: true, threshold: 200, blockSize: 50, hasMore: true, loading: false }`.
+- Désactiver la pagination (`pagination: false`) pour virtualiser tout le dataset chargé.
+- Événement `data-request` : `{ startIndex, count, scrollTop }`.
+- API : `grid.appendRows(rows)`, `grid.setInfiniteScrollLoading(bool)`, `grid.setInfiniteScrollHasMore(bool)`.
+
 ```js
 grid.setConfig({
-  state: {
-    persist: true,
-    key: `grid:${userId}`,
-    storage: 'custom',
-    async save(snapshot, { key }) { await api.saveUserGridState(key, snapshot); },
-    async load({ key }) { return await api.loadUserGridState(key); }
-  }
+  pagination: false,
+  infiniteScroll: { enabled: true, blockSize: 50, hasMore: true }
+});
+grid.addEventListener('data-request', async ({ detail }) => {
+  grid.setInfiniteScrollLoading(true);
+  const chunk = await fetchRows(detail.startIndex, detail.count);
+  grid.appendRows(chunk, { controlled: true });
+  grid.setInfiniteScrollLoading(false);
+  if (chunk.length < detail.count) grid.setInfiniteScrollHasMore(false);
 });
 ```
 
@@ -157,17 +143,6 @@ grid.setConfig({
 - Par défaut la pagination est active (`pagination.enabled = true`). Pour virtualiser tout le dataset sans barre de pagination, passez `pagination: false` (ou `pagination: { enabled: false }`) dans `setConfig`.
 - API runtime : `grid.disablePagination()` / `grid.enablePagination()` basculent le mode à chaud.
 
-### Infinite scroll (minimal)
-
-- Activation:
-  - `pagination: { enabled: false }`
-  - `infiniteScroll: { enabled: true, pageSize?: 200, thresholdPx?: 400 }`
-- Fonctionnement:
-  - Lorsque l’utilisateur atteint `thresholdPx` pixels du bas, la grille émet `data-request` avec `{ offset, limit }`.
-  - L’application charge la page suivante et appelle `grid.appendRows(rows, { done?: true })`.
-  - `appendRows` concatène aux données courantes (gère managed/controlled) et réinitialise `infiniteLoading` (sauf si `done: false`).
-  - Compatible virtualisation; groupings/filters contrôlés peuvent nécessiter un flux contrôlé complet selon vos besoins.
-
 ## Colonnes épinglées
 
 - Chaque colonne peut définir `pinned: 'left' | 'right'`. Les colonnes épinglées restent visibles et utilisent `position: sticky`.
@@ -183,45 +158,6 @@ grid.setConfig({
 - Une toolbar intégrée peut être activée via `toolbar.visible: true` (boutons CSV/XLS alignés à droite) et contrôlée à chaud via `grid.showToolbar()` / `grid.hideToolbar()`.
 - Les boutons CSV/XLS proposent automatiquement un menu lorsqu’il existe plusieurs portées possibles : dataset complet, page courante, lignes sélectionnées, sélection sur la page, et (si grouping actif) export groupé.  
   API: `grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped' })`.
-
-### Export personnalisé par colonne
-
-- Nouveau: `column.export` (cohérent avec les autres options)
-  - `export.active: boolean` (défaut: true) — permet d’exclure la colonne de l’export
-  - `export.renderer({ value, row, column })` — génère la valeur exportée (prioritaire)
-  - `export.type: 'text'|'number'|'integer'|'currency'|'percent'|'date'|'datetime'|'boolean'` — active un renderer par défaut de la grille
-  - `export.options` — options du renderer par défaut (ex: `{ decimals: 2 }`, `{ currency: '€' }`, `{ scale: 'fraction' }`, `{ yes:'Oui', no:'Non' }`)
-- Back‑compat:
-  - `exportValue(ctx)` reste supporté (équivalent à `export.renderer`)
-  - `exportable: false` reste supporté (équivalent à `export.active = false`)
-- Exemple:
-```js
-grid.setConfig({
-  columns: [
-    {
-      field: 'price',
-      headerName: 'Prix',
-      formatter: ({ value }) => `€${Number(value).toFixed(2)}`,
-      export: {
-        active: true,
-        type: 'currency',
-        currency: '€',
-        decimals: 2
-      }
-    },
-    {
-      field: 'notes',
-      headerName: 'Notes',
-      export: { active: true, renderer: ({ row }) => row.notes?.replace(/\s+/g, ' ').trim() ?? '' }
-    },
-    {
-      field: 'actions',
-      headerName: 'Actions',
-      export: { active: false } // exclue de l’export
-    }
-  ]
-});
-```
 
 ## Grouping (expérimental)
 
@@ -267,7 +203,6 @@ grid.setConfig({
 - Par défaut (`columnAutoResize: true`), les colonnes se réajustent pour occuper toute la largeur disponible.
 - Passez `columnAutoResize: false` pour conserver strictement les `width` configurées (avec scroll horizontal si nécessaire).
 - Lorsque la grille est plus large que son parent, seule la zone centrale devient scrollable horizontalement ; les colonnes épinglées restent visibles.
-- Auto‑fit: double‑clic sur la poignée de redimension (entête) calcule automatiquement une largeur adaptée (basée sur l’en‑tête et un échantillon de valeurs visibles).
 
 ## Filtres avancés
 
@@ -420,65 +355,9 @@ grid.addEventListener('cell-edit-request', async (e) => {
 - Repaint:
   - `grid.repaint()` force un repaint des lignes visibles (utile si vous contrôlez la mutation en externe).
 - Navigation:
-  - Enter/Tab peuvent déplacer à la prochaine cellule éditable (bouclage sur ligne/ligne suivante) ou rester sur place selon la préférence.
-  - Préférence configurable: `edit.postEditNavigation` (défaut: `{ enter: 'stay', esc: 'stay' }`).
-    - `enter: 'stay'|'move'`: comportement après validation par Enter
-    - `esc: 'stay'|'move'`:   comportement après annulation par Escape
-  - API à chaud: `grid.setEditNavigation({ enter?: 'stay'|'move', esc?: 'stay'|'move' })`
-  - Les éditeurs signalent Enter par `navigate: { intent: 'enter' }`; la grille applique la préférence.
-  - Clic extérieur: si vous cliquez hors de la cellule en cours d’édition, l’éditeur perd le focus et commit/annule selon son type; hors de la grille, les hotkeys (ex: Undo) peuvent être désactivés (voir `demo/state.html`).
+  - Enter/Tab déplacent à la prochaine cellule éditable (bouclage sur ligne/ligne suivante). La logique saute les colonnes `editable: false`.
 
 ### Éditeurs de cellule (extensible)
-### Sélection rectangulaire (style Excel) & poignées
-
-- Activation:
-  - `selectionRange.enabled: true` (défaut)
-- Utilisation:
-  - Souris: cliquez une cellule (cellule active), puis faites glisser pour créer une sélection rectangulaire. Le focus reste sur l’ancre (comportement Excel).
-  - Poignées: deux poignées sont affichées en haut‑gauche et bas‑droite; un drag depuis une poignée étend la zone. Par défaut, aucune copie de données n’est effectuée (extension visuelle uniquement).
-  - Clavier: `Shift+↑/↓/←/→` étend la sélection depuis l’ancre, une cellule à la fois.
-- Souris: `Shift+click` sur une cellule étend la sélection depuis l’ancre jusqu’à la cellule cliquée (focus reste sur l’ancre).
-  - Échap: annule un drag poignée en cours ou efface la sélection; sans sélection, floute la cellule courante.
-- Focus après extension:
-  - `selectionRange.activeFocus: 'anchor'|'topLeft'|'bottomRight'` (défaut `'anchor'`).
-    - `'anchor'`: garde le focus sur l’ancre (XL‑like).
-    - `'topLeft'|'bottomRight'`: “snap” le focus au coin correspondant après un drag poignée.
-- Copier / Couper:
-  - `Cmd/Ctrl+C` copie la sélection rectangulaire en TSV.
-  - `Cmd/Ctrl+X` vide les cellules éditables de la zone et ajoute une seule entrée “batch” à l’historique (undo/redo).
-- Supprimer:
-  - `Delete` ou `Backspace` (macOS): vide la zone sélectionnée; s’il n’y a pas de sélection, vide uniquement la cellule active.
-  - Ignoré si un éditeur `input/textarea/select` a le focus.
-
-### Presse‑papiers (collage multi‑cellules)
-
-- Activation:
-  - `clipboard.enabled: true` (défaut)
-- Usage:
-  - Cliquez une cellule pour lui donner le focus, puis collez (Cmd/Ctrl+V) un bloc depuis Excel/Sheets/texte.
-  - La grille parse le texte (TSV par défaut, CSV supporté: `,` ou `;`) et projette les valeurs à partir de la cellule ancre vers un rectangle.
-- Règles:
-  - Respect de l’éditabilité (`column.editable === true`), colonnes dédiées (sélection/caret) ignorées.
-  - Les valeurs sont appliquées cellule par cellule (mode géré) et peuvent être annulées via `grid.undo()` (pile locale).
-  - Le parsing est volontairement simple (TSV prioritaire). Pour des conversions avancées, exposez des éditeurs/formatters cohérents ou implémentez en contrôlé.
-  - Les validations avancées doivent être faites côté éditeur (ex. `text` avec `textType`, `validate`, `parse`) ou via un flux contrôlé.
-- Démo: `demo/clipboard.html`
-
-### Undo / Redo (pile locale, mode géré)
-
-- Configuration:
-  - `edit.undo.enabled: true` (défaut)
-  - `edit.undo.maxDepth: number` (défaut: 200)
-  - `edit.undo.hotkeys: true` — active les raccourcis clavier
-- Comportement:
-  - Timeline linéaire avec curseur: toute nouvelle action utilisateur après un Undo tronque le futur avant de pousser la nouvelle entrée.
-  - Entrées: `type: 'cell'` (édition unitaire) et `type: 'batch'` (couper/supprimer sur zone).
-  - APIs: `grid.undo()`, `grid.redo()`, `grid.clearHistory()`, `grid.setUndoHotkeys(enabled)`.
-- Raccourcis:
-  - macOS: `Cmd+Z` (Undo), `Cmd+Shift+Z` (Redo).
-  - Windows/Linux: `Ctrl+Z` (Undo), `Ctrl+Y` ou `Ctrl+Shift+Z` (Redo).
-  - Les hotkeys sont ignorés si un éditeur `input/textarea/select` a le focus.
-
 
 - Deux chemins possibles pour définir l’éditeur d’une colonne:
   1) `column.editRenderer(ctx)` (override local) retourne un HTMLElement à insérer pour l’édition
@@ -493,7 +372,7 @@ grid.addEventListener('cell-edit-request', async (e) => {
 {
   row, column, value, rowIndex,
   params,          // column.editorParams (ex: options pour select, textType pour text…)
-  commit({ value, navigate? }),  // commit la valeur ; navigate = { tab?: boolean, shift?: boolean, intent?: 'enter' } | { stay?: boolean }
+  commit({ value, navigate? }),  // commit la valeur ; navigate = { tab: boolean, shift: boolean } optionnel
   cancel(),        // annule l’édition (Escape)
   grid             // référence de la grille
 }
@@ -507,15 +386,6 @@ grid.addEventListener('cell-edit-request', async (e) => {
     - Optionnel: `editorParams.inputType` (pour type HTML de l’input)
   - `select` (liste fermée)
     - Options: `editorParams.options = Array<string | { value, label? }>`
-  - `checkbox` (booléen)
-  - `date` / `datetime`
-    - Modes: natif (input `type=date|datetime-local`) ou texte formaté
-    - Texte formaté: `editorParams.format` (ex: 'DD/MM/YYYY', 'DD/MM/YYYY HH:mm'), `editorParams.placeholder` (optionnel)
-    - Min/Max: `editorParams.min` / `editorParams.max` (même format que `format`)
-    - `useNative: false` force le mode texte même sans `format`
-    - `mandatory: boolean` (défaut: false) — si true, la cellule ne peut pas être laissée vide
-  - `textarea` (multi‑ligne)
-    - Options: `editorParams.rows`, `editorParams.resize`
 
 - Exemples:
 ```js

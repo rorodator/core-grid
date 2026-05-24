@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Home</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Home</h1>
+
+    
+
+
+
+    
+
+
+    <h3> </h3>
+
+
+
+
+
+
+
+
+
+
+    
+
+
+
+
+    <section>
+        <article><h1>MyGRID Custom Element</h1>
+<p>Grille HTML hautes performances, livrée sous forme de CustomElement (<code>&lt;core-grid&gt;</code>) visant des cas d'usage financiers exigeants.</p>
+<h2>Scripts</h2>
+<ul>
+<li><code>npm run dev</code> : lance Webpack Dev Server avec la page de démonstration (<code>demo/</code>).</li>
+<li><code>npm run build</code> : produit <code>dist/core-grid.js</code> (bundle ES module) et <code>dist/core-grid.debug.js</code>.</li>
+<li><code>npm run test</code> : exécute la suite Jest (unitaires).</li>
+<li><code>npm run lint</code> : vérifie le code avec ESLint.</li>
+<li><code>npm run docs</code> : génère la documentation JSDoc HTML dans <code>./docs</code>.</li>
+</ul>
+<h2>Structure</h2>
+<ul>
+<li><code>src/</code> : code du composant, services (virtualisation, export, logging) et styles.</li>
+<li><code>demo/</code> : page de démonstration interactive et documentation rapide (ouvre <code>demo/index.html</code> après <code>npm run dev</code> ou <code>npm run build</code> pour disposer de <code>dist/</code>).</li>
+<li><code>index.html</code> : page de test minimale chargée directement depuis <code>dist/</code>.</li>
+<li><code>tests/</code> : tests unitaires + helpers.</li>
+<li><code>dist/</code> : bundles générés (non versionnés).</li>
+</ul>
+<h2>Utilisation rapide</h2>
+<pre class="prettyprint source lang-html"><code>&lt;script type=&quot;module&quot; src=&quot;./dist/core-grid.js&quot;>&lt;/script>
+&lt;core-grid id=&quot;portfolio-grid&quot;>&lt;/core-grid>
+&lt;script type=&quot;module&quot;>
+  const grid = document.getElementById('portfolio-grid');
+  grid.setConfig({
+    columns: [
+      { field: 'symbol', headerName: 'Symbole' },
+      { field: 'price', headerName: 'Prix', formatter: ({ value }) => value.toFixed(2) }
+    ],
+    data: [{ symbol: 'ABC', price: 12.34 }]
+  });
+&lt;/script>
+</code></pre>
+<h2>Pages de test</h2>
+<ul>
+<li><code>demo/index.html</code> : démo complète client/server. Lancez <code>npm run dev</code> (qui écrit aussi dans <code>dist/</code>) ou <code>npm run build</code> avant d’ouvrir le fichier directement.</li>
+<li><code>index.html</code> : page minimale. Nécessite également la présence du bundle dans <code>dist/</code> (via <code>npm run build</code>).</li>
+<li><code>demo/grouping.html</code> : démo dédiée au regroupement multi-niveaux et aux agrégations.</li>
+<li><code>demo/master-detail.html</code> : démo dédiée au master/detail (caret, animations, async renderer, persistance, densité).</li>
+<li><code>demo/editing.html</code> : démo dédiée à l’édition inline et aux éditeurs extensibles.</li>
+<li><code>demo/state.html</code> : persistance d’état (<code>getState</code> / <code>setState</code>) avec localStorage.</li>
+<li><code>demo/benchmark.html</code> : benchmark virtual scroll (100k+ lignes).</li>
+</ul>
+<h2>Modes supportés</h2>
+<ul>
+<li><strong>Client-side (managed)</strong> : pagination/tri/filtre opérés dans la grille avec virtualisation.</li>
+<li><strong>Server-side (controlled)</strong> : la grille émet des requêtes (<code>onPageRequest</code>, <code>onFilterRequest</code>, <code>onSortRequest</code>) et reçoit les données déjà filtrées.</li>
+<li><strong>Configuration dynamique</strong> : <code>setConfig</code>, <code>updateColumns</code>, <code>setLabels</code>, <code>setLanguage</code>, <code>setTheme</code>, <code>setThemePreset</code>, <code>export({ type: 'csv' | 'xls' })</code>, etc.</li>
+</ul>
+<h2>Tri multi-colonnes</h2>
+<ul>
+<li><strong>Managed</strong> : cliquer successivement sur plusieurs en-têtes empile les critères (cycle asc → desc → off par colonne). L’ordre des clics définit la priorité.</li>
+<li><strong>Controlled</strong> : même interaction UI ; la grille met à jour les indicateurs localement et émet <code>sort-request</code> avec le modèle complet :
+<ul>
+<li><code>detail.field</code> / <code>detail.direction</code> : colonne cliquée et prochaine direction (<code>null</code> si retirée)</li>
+<li><code>detail.sortModel</code> / <code>detail.model</code> : tableau complet <code>[{ field, direction }, …]</code></li>
+</ul>
+</li>
+<li>API : <code>grid.setSortModel(model)</code>, <code>grid.getSortModel()</code>. En mode controlled, <code>setSortModel</code> ne trie pas les lignes (le backend reste source de vérité).</li>
+</ul>
+<p>Exemple controlled :</p>
+<pre class="prettyprint source lang-js"><code>grid.updateConfig({ sortMode: 'controlled' });
+grid.addEventListener('sort-request', ({ detail }) => {
+  const sorts = detail.sortModel || detail.model || [];
+  fetchRows({ sorts }).then((rows) => grid.setData(rows, { controlled: true }));
+});
+</code></pre>
+<h2>Sélection avancée</h2>
+<ul>
+<li><strong>Select all</strong> : la checkbox d’en-tête ouvre un menu (toutes les lignes, page courante, etc.). API : <code>grid.selectAllRows()</code> sélectionne <strong>tout le dataset</strong>.</li>
+<li><strong>Shift+click</strong> (multi) : sur une ligne ou une checkbox, sélectionne la plage entre l’ancre et la ligne cliquée.</li>
+<li><strong>Rubber band</strong> (multi) : <code>selection.rubberBand: true</code> — glisser dans la zone de données pour sélectionner une plage de lignes.</li>
+</ul>
+<h2>Colonnes features &amp; lignes figées</h2>
+<ul>
+<li><strong>Numéros de ligne</strong> : <code>featureColumns: { rowNumbers: { enabled: true, width: 48, pinned: 'left', startAt: 1 } }</code>.</li>
+<li><strong>Renderer custom</strong> : colonne avec <code>feature: 'custom'</code> et <code>featureRenderer({ row, rowIndex, column, grid })</code>.</li>
+<li><strong>Lignes figées</strong> : <code>frozenRows: { top: 1 }</code> épingle les N premières lignes visibles sous l’en-tête.</li>
+</ul>
+<h2>Thèmes &amp; tokens</h2>
+<ul>
+<li>Presets : <code>grid.setThemePreset('light' | 'dark' | 'bnp')</code>.</li>
+<li>Tokens spacing/typography : <code>--core-grid-spacing-xs|sm|md|lg</code>, <code>--core-grid-line-height</code>, <code>--core-grid-radius-sm|md</code>, etc.</li>
+<li>Override fin : <code>grid.setTheme({ '--core-grid-accent': '#2563eb' })</code>.</li>
+</ul>
+<h2>Édition avancée</h2>
+<ul>
+<li><strong>Fill handle</strong> : <code>edit.fillHandle: true</code> — poignée sur la cellule active, glisser vers le bas pour recopier la valeur.</li>
+<li><strong>Undo/Redo</strong> : <code>edit.undo: true</code> (défaut) — <code>Ctrl/Cmd+Z</code> / <code>Ctrl/Cmd+Y</code> en mode managed ; API <code>grid.undoEdit()</code> / <code>grid.redoEdit()</code>.</li>
+<li><strong>Clipboard</strong> : <code>clipboard.enabled: true</code> — <code>Ctrl/Cmd+C</code> exporte la sélection en TSV ; <code>Ctrl/Cmd+V</code> colle à partir de la cellule active.</li>
+</ul>
+<h2>Footer summary</h2>
+<ul>
+<li>Activer via <code>summary: { enabled: true, scope: 'filtered' | 'page' | 'selection' }</code>.</li>
+<li>Par colonne : <code>summary: 'sum' | 'avg' | 'min' | 'max'</code> ou fonction custom <code>summary: ({ rows, field }) =&gt; …</code>.</li>
+<li>Override global ou par colonne : <code>summaryRenderer({ rows, field, column, value })</code>.</li>
+</ul>
+<h2>Infinite scroll</h2>
+<ul>
+<li>Config : <code>infiniteScroll: { enabled: true, threshold: 200, blockSize: 50, hasMore: true, loading: false }</code>.</li>
+<li>Désactiver la pagination (<code>pagination: false</code>) pour virtualiser tout le dataset chargé.</li>
+<li>Événement <code>data-request</code> : <code>{ startIndex, count, scrollTop }</code>.</li>
+<li>API : <code>grid.appendRows(rows)</code>, <code>grid.setInfiniteScrollLoading(bool)</code>, <code>grid.setInfiniteScrollHasMore(bool)</code>.</li>
+</ul>
+<pre class="prettyprint source lang-js"><code>grid.setConfig({
+  pagination: false,
+  infiniteScroll: { enabled: true, blockSize: 50, hasMore: true }
+});
+grid.addEventListener('data-request', async ({ detail }) => {
+  grid.setInfiniteScrollLoading(true);
+  const chunk = await fetchRows(detail.startIndex, detail.count);
+  grid.appendRows(chunk, { controlled: true });
+  grid.setInfiniteScrollLoading(false);
+  if (chunk.length &lt; detail.count) grid.setInfiniteScrollHasMore(false);
+});
+</code></pre>
+<h2>Internationalisation</h2>
+<ul>
+<li>Locales supportées par défaut : <code>fr</code>, <code>en</code>. La langue se choisit via <code>locale</code> (setConfig) ou <code>grid.setLanguage('en')</code>.</li>
+<li>Les libellés (pagination, filtres, exports, etc.) sont surchargeables via <code>setLabels</code>.</li>
+<li>Exemple :</li>
+</ul>
+<pre class="prettyprint source lang-js"><code>grid.setConfig({
+  locale: 'en',
+  labels: {
+    exportCSV: 'Download CSV'
+  }
+});
+</code></pre>
+<h2>Pagination &amp; Virtual Scroll</h2>
+<ul>
+<li>Par défaut la pagination est active (<code>pagination.enabled = true</code>). Pour virtualiser tout le dataset sans barre de pagination, passez <code>pagination: false</code> (ou <code>pagination: { enabled: false }</code>) dans <code>setConfig</code>.</li>
+<li>API runtime : <code>grid.disablePagination()</code> / <code>grid.enablePagination()</code> basculent le mode à chaud.</li>
+</ul>
+<h2>Colonnes épinglées</h2>
+<ul>
+<li>Chaque colonne peut définir <code>pinned: 'left' | 'right'</code>. Les colonnes épinglées restent visibles et utilisent <code>position: sticky</code>.</li>
+<li><code>columnPinning.enabled</code> contrôle l’accès global. <code>columnPinning.allowedPositions</code> accepte <code>none</code>, <code>left</code>, <code>right</code> ou <code>both</code> pour limiter les côtés disponibles, tandis que <code>defaultPosition</code> choisit le côté utilisé par défaut par l’icône de pin.</li>
+<li>L’icône d’épingle déclenche un menu lorsque plusieurs actions sont possibles (pin gauche/droite, dépinglage). Si une seule action est autorisée, elle est appliquée immédiatement.</li>
+<li>L’API émet <code>column-pin-change</code> lors de chaque pin/unpin (<code>detail: { field, pinned: 'left' | 'right' | null }</code>). Les thèmes peuvent personnaliser les popovers via <code>--core-grid-pin-popover-*</code>.</li>
+<li><code>enablePinning: false</code> sur une colonne « verrouille » son statut : elle peut être réordonnée, mais ne changera jamais de zone (ni via drag-and-drop, ni via API). Utile pour des colonnes critiques (clé primaire, boutons d’actions).</li>
+<li>Une icône d’épingle apparaît dans l’en-tête pour chaque colonne autorisée : elle indique visuellement la pin-capability et permet un pin/unpin rapide.</li>
+<li>API : <code>grid.pinColumn(field, 'left' | 'right')</code>, <code>grid.unpinColumn(field)</code>. Le drag-and-drop d’une colonne sur une colonne épinglée adopte automatiquement la zone correspondante, dans la limite des colonnes autorisées.</li>
+<li>Les thèmes peuvent ajuster <code>--core-grid-pin-color</code> (ainsi que <code>--core-grid-filter-*</code>) pour harmoniser les popovers et colonnes pinned.</li>
+<li>Sélection : <code>selection.showCheckboxes</code> ajoute une colonne dédiée (automatiquement épinglée à gauche) avec case à cocher “select all”. <code>selection.primaryKey</code> ou <code>selection.keyGetter(row)</code> déterminent la clé primaire. API associée : <code>grid.selectAllRows()</code>, <code>grid.clearSelection()</code>, <code>grid.getSelectedKeys()</code>, <code>grid.setSelectionKeyGetter(fn)</code>.</li>
+<li>Un indicateur optionnel (<code>diagnostics.visible</code>) s’affiche sous la table : par défaut il indique le nombre de lignes disponibles vs filtrées et peut être personnalisé via <code>diagnostics.formatter({ displayedRows, totalRows, pagination, filteredRows, filtered })</code>.</li>
+<li>Une toolbar intégrée peut être activée via <code>toolbar.visible: true</code> (boutons CSV/XLS alignés à droite) et contrôlée à chaud via <code>grid.showToolbar()</code> / <code>grid.hideToolbar()</code>.</li>
+<li>Les boutons CSV/XLS proposent automatiquement un menu lorsqu’il existe plusieurs portées possibles : dataset complet, page courante, lignes sélectionnées, sélection sur la page, et (si grouping actif) export groupé.<br>
+API: <code>grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped' })</code>.</li>
+</ul>
+<h2>Grouping (expérimental)</h2>
+<ul>
+<li>Options principales:
+<ul>
+<li><code>grouping.enabled</code>, <code>grouping.columns</code>, <code>grouping.mode ('managed'|'controlled')</code></li>
+<li><code>collapseDefault: 'expanded'|'collapsed'</code></li>
+<li><code>aggregations</code>: par champ (<code>sum</code>|<code>avg</code>|<code>min</code>|<code>max</code> ou fonction custom <code>(rows) =&gt; any</code>)</li>
+<li><code>groupable</code> (DnD + panneau), <code>filterable</code> (input panneau), <code>animated</code> (ouverture/fermeture smooth)</li>
+<li><code>persistent</code> + <code>expandedKeys</code>: persistance de l’état d’expansion (clé de groupe = <code>field:value</code> chaîné par <code>::</code>)</li>
+<li><code>groupSort</code>: tri des groupes par niveau
+<ul>
+<li>Chaîne: <code>'label'|'label:desc'|'value'|'value:desc'|'count'|'count:desc'|'aggregate:&lt;field&gt;'|'aggregate:&lt;field&gt;:desc'</code></li>
+<li>Objet: <code>{ by: 'label'|'value'|'count'|'aggregate', field?: 'volume', direction: 'asc'|'desc' }</code></li>
+<li>Tableau: un entry par niveau (le dernier sert de fallback)</li>
+</ul>
+</li>
+<li><code>groupLabelFormatter({ node, aggregates, level })</code>: permet de produire un label custom (string ou Node)</li>
+<li>Filtres de groupe:
+<ul>
+<li><code>filterText</code> (texte), <code>filterNormalize: 'none'|'diacritics'</code> (ignorer les accents)</li>
+<li><code>filterBy: ['label','value','aggregates']</code> (champs ciblés)</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>Incompatibilité: pinning/pagination client masqués automatiquement pendant le grouping.</li>
+<li>API:
+<ul>
+<li>Etat/expansion: <code>grid.expandAllGroups()</code>, <code>grid.collapseAllGroups()</code>, <code>grid.getExpandedKeys()</code>, <code>grid.setExpandedKeys(keys)</code>, <code>grid.expandToDepth(level)</code></li>
+<li>Panneau: <code>grid.enableGroupFilter()</code>, <code>grid.disableGroupFilter()</code>, <code>grid.enableGroupingDragDrop()</code>, <code>grid.disableGroupingDragDrop()</code></li>
+<li>Sélection: <code>selection.groupBehavior: 'toggle-descendants'</code> (checkbox tri‑state par groupe)</li>
+</ul>
+</li>
+<li>Événements:
+<ul>
+<li><code>group-open</code> / <code>group-close</code> ({ key, field, value, level, expanded })</li>
+<li><code>grouping-change</code> ({ columns, enabled })</li>
+<li><code>group-reorder</code> ({ order, moved, target, position })</li>
+<li><code>group-filter-change</code> ({ text, filterNormalize, filterBy })</li>
+<li><code>group-filter-options-change</code> ({ filterNormalize, filterBy })</li>
+<li><code>group-expand-all</code> / <code>group-collapse-all</code></li>
+</ul>
+</li>
+<li>Export groupé:
+<ul>
+<li><code>grid.export({ type: 'csv'|'xls', scope: 'grouped', includeAggregates?: true, includeTotals?: true })</code></li>
+<li>Ajoute une colonne <code>Group</code> (indentée); injecte les agrégats configurés dans leurs colonnes si <code>includeAggregates</code></li>
+</ul>
+</li>
+<li>Thème:
+<ul>
+<li>Variables CSS dédiées (surchargées via <code>grid.setTheme({...})</code>):
+<ul>
+<li><code>--core-grid-group-bg</code>, <code>--core-grid-group-label-color</code>, <code>--core-grid-group-caret-color</code></li>
+<li><code>--core-grid-group-panel-bg</code>, <code>--core-grid-group-panel-border</code>, <code>--core-grid-group-dropzone-border</code>, <code>--core-grid-group-placeholder-color</code></li>
+<li><code>--core-grid-group-chip-bg</code>, <code>--core-grid-group-chip-color</code>, <code>--core-grid-group-chip-border</code>, <code>--core-grid-group-chip-hover-border</code></li>
+<li><code>--core-grid-group-pinned-bg</code>, <code>--core-grid-group-select-border</code>, <code>--core-grid-group-select-outline</code></li>
+</ul>
+</li>
+</ul>
+</li>
+<li>Démo: <code>demo/grouping.html</code> (tri, filtres avec/ss accents, persistance, export groupé, sélection par groupe, toolbar export).</li>
+</ul>
+<h2>Largeurs de colonnes</h2>
+<ul>
+<li>Par défaut (<code>columnAutoResize: true</code>), les colonnes se réajustent pour occuper toute la largeur disponible.</li>
+<li>Passez <code>columnAutoResize: false</code> pour conserver strictement les <code>width</code> configurées (avec scroll horizontal si nécessaire).</li>
+<li>Lorsque la grille est plus large que son parent, seule la zone centrale devient scrollable horizontalement ; les colonnes épinglées restent visibles.</li>
+</ul>
+<h2>Filtres avancés</h2>
+<ul>
+<li>Activation colonne par colonne (<code>filterable</code>, <code>filterType</code>, <code>filterParams</code>, <code>filterTrigger</code>).</li>
+<li>Popover entonnoir (style Excel) ouvrable depuis l’entête.</li>
+<li>API de pilotage : <code>setFilterModel(model)</code>, <code>getFilterModel()</code>, <code>clearFilter(field)</code>, <code>clearAllFilters()</code>, <code>saveFilterPreset(name)</code>, <code>loadFilterPreset(name)</code>.</li>
+<li>Événements : <code>filter-open</code>, <code>filter-close</code>, <code>filter-apply</code>, <code>filter-clear</code>, <code>filter-request</code> (mode contrôlé) pour brancher des analytics ou un backend.</li>
+</ul>
+<h3>Rendus intégrés</h3>
+<table>
+<thead>
+<tr>
+<th><code>filterType</code></th>
+<th>Description</th>
+<th><code>filterParams</code> clés</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>text</code> (défaut)</td>
+<td>Champ texte simple avec opérateur (<code>contains</code> par défaut).</td>
+<td><code>operator</code>, <code>placeholder</code>, <code>inputType</code>.</td>
+</tr>
+<tr>
+<td><code>number-range</code></td>
+<td>Double champ min / max ⇒ opérateur <code>between</code>.</td>
+<td>Aucun requis (placeholders issus des labels), possibilité de surcharger <code>filterParams</code> pour personnaliser le comportement.</td>
+</tr>
+<tr>
+<td><code>date-range</code></td>
+<td>Deux inputs <code>type=&quot;date&quot;</code> ⇒ opérateur <code>dateBetween</code>.</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>options</code></td>
+<td>Dropdown classique avec une valeur <code>All</code>.</td>
+<td><code>options</code> (tableau de strings/objets). Si absent, la grille dérive automatiquement les valeurs uniques du dataset.</td>
+</tr>
+<tr>
+<td><code>multi-select-advanced</code></td>
+<td>Sélecteur multi « style Excel » : recherche texte, “select all / clear all”, cases à cocher filtrables.</td>
+<td><code>options</code> optionnel (fallback = valeurs uniques du dataset).</td>
+</tr>
+<tr>
+<td><code>multi-checkbox</code></td>
+<td>Liste compacte de cases à cocher, pensée pour des listes courtes (sélecteur simple).</td>
+<td><code>options</code> optionnel (fallback = valeurs uniques du dataset).</td>
+</tr>
+</tbody>
+</table>
+<p>Tous les filtres intégrés supportent les labels i18n (<code>labels.filter.*</code>), y compris : <code>title</code>, <code>apply</code>, <code>clear</code>, <code>min</code>, <code>max</code>, <code>from</code>, <code>to</code>, <code>all</code>, <code>search</code>, <code>selectAll</code>, <code>clearAll</code>.</p>
+<h3>Extensibilité</h3>
+<p><code>registerRenderer('filter', 'type', renderer)</code> permet d’ajouter vos propres composants. Le renderer reçoit maintenant le contexte :</p>
+<pre class="prettyprint source"><code>{ column, currentValue, params, rows, allRows, apply, clear, close, labels }
+</code></pre>
+<ul>
+<li><code>rows</code> = lignes visibles (après pagination / virtual scroll).</li>
+<li><code>allRows</code> = dataset complet (après filtres si mode géré).</li>
+</ul>
+<p>Couplé à <code>registerFilterOperator('nom', handler)</code>, cela permet de brancher une logique métier complète.</p>
+<p>Exemple de filtre custom (select) :</p>
+<pre class="prettyprint source lang-js"><code>grid.registerRenderer('filter', 'sector-select', ({ currentValue, params, apply, clear, close }) => {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'filter-popover';
+  const select = document.createElement('select');
+  [''].concat(params.options || []).forEach((option) => {
+    const opt = document.createElement('option');
+    opt.value = option;
+    opt.textContent = option || 'Tous';
+    select.appendChild(opt);
+  });
+  select.value = currentValue?.value ?? '';
+  select.addEventListener('change', () => {
+    if (!select.value) {
+      clear();
+      close();
+      return;
+    }
+    apply({ value: select.value, operator: 'equals', type: 'select' });
+    close();
+  });
+  wrapper.appendChild(select);
+  return wrapper;
+});
+</code></pre>
+<p>La roadmap inclut grouping, accessibilité avancée et presets mobiles.</p>
+<h2>Master/Detail</h2>
+<ul>
+<li>Config:
+<ul>
+<li><code>detail.enabled: boolean</code></li>
+<li><code>detail.rowHeight: number|'auto'</code> (auto = mesure DOM + virtualisation adaptative)</li>
+<li><code>detail.renderer(ctx): HTMLElement|string|Promise&lt;HTMLElement|string&gt;</code> (support async)
+<ul>
+<li><code>ctx = { row, rowIndex, columns, container, grid }</code></li>
+</ul>
+</li>
+<li><code>detail.showCaret: boolean</code> (affiche un caret d’ouverture par ligne)</li>
+<li><code>detail.caretColumn: boolean</code> (met le caret dans une colonne dédiée, épinglée à gauche)</li>
+<li><code>detail.caretAffectsSelection: boolean</code> (si false, le caret n’affecte jamais la sélection)</li>
+<li><code>detail.singleOpen: boolean</code> (n’autorise qu’un détail ouvert à la fois)</li>
+<li><code>detail.persistent: boolean</code> + <code>detail.openKeys: string[]</code> (persistance des détails ouverts)</li>
+<li><code>detail.onGroups: 'none'|'group-only'|'leaf-only'</code> (interop grouping)</li>
+<li><code>detail.maxOpen: number</code> (quota ouvertures simultanées; fermeture LRU au-delà du quota)</li>
+<li><code>detail.animated: boolean</code> (animations ON/OFF)</li>
+<li><code>detail.density: 'compact'|'normal'|'relaxed'</code></li>
+<li>Export/print (préparation)
+<ul>
+<li><code>detail.export = 'none'|'text'|'html'</code> (défaut: 'none'). Si activé, une colonne synthétique &quot;Detail&quot; est ajoutée à l’export (scopes non-groupés) et alimentée par:
+<ol>
+<li><code>detail.exportExtractor({ row, key, html, mode })</code> si fourni (prioritaire)</li>
+<li>Le cache HTML du rendu détail (si disponible)</li>
+<li>Fallback vide</li>
+</ol>
+</li>
+<li><code>detail.export = 'text'</code>: extrait un texte brut (balises retirées) ; <code>detail.export = 'html'</code>: exporte l’HTML cache.</li>
+<li>Exemple:</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<pre class="prettyprint source lang-js"><code>grid.updateConfig({
+  detail: {
+    ...grid.configManager.get().detail,
+    export: 'text',
+    exportExtractor: ({ row, html }) => row.notes || html?.replace(/&lt;[^>]*>/g, '') || ''
+  }
+});
+grid.export({ type: 'csv', scope: 'all' });
+</code></pre>
+<ul>
+<li>
+<p>API runtime:</p>
+<ul>
+<li><code>openRowDetail(key)</code>, <code>closeRowDetail(key)</code>, <code>toggleRowDetail(key)</code>, <code>isDetailOpen(key)</code></li>
+<li><code>openDetails(keys)</code>, <code>closeDetails(keys)</code>, <code>toggleDetails(keys)</code></li>
+<li><code>getOpenDetailKeys()</code>, <code>invalidateDetail(key)</code></li>
+<li><code>setDetailRenderer(fn)</code> (switch sync/async à chaud)</li>
+</ul>
+</li>
+<li>
+<p>Événements:</p>
+<ul>
+<li><code>detail-open</code> / <code>detail-close</code> ({ key, rowIndex })</li>
+<li><code>detail-openkeys-change</code> ({ openKeys })</li>
+<li><code>detail-rendered</code> ({ key, rowIndex, height })</li>
+<li><code>detail-resize</code> ({ key, rowIndex, height })</li>
+<li><code>detail-loading</code> ({ key, rowIndex })</li>
+<li><code>detail-error</code> ({ key, rowIndex, error })</li>
+</ul>
+</li>
+<li>
+<p>Thème (tokens CSS):</p>
+<ul>
+<li><code>--core-grid-detail-bg</code>, <code>--core-grid-detail-border</code>, <code>--core-grid-detail-radius</code>, <code>--core-grid-detail-padding</code></li>
+<li><code>--core-grid-detail-skeleton-color</code>, <code>--core-grid-detail-skeleton-radius</code></li>
+<li><code>--core-grid-detail-anim-in</code>, <code>--core-grid-detail-anim-out</code></li>
+</ul>
+</li>
+<li>
+<p>Démo: <code>demo/master-detail.html</code></p>
+<ul>
+<li>Toggles: caret/caret column, row checkboxes, singleOpen, persistent, async renderer, animations, densité.</li>
+<li>Persistance localStorage (exemple): réouverture automatique si <code>persistent = ON</code>.</li>
+</ul>
+</li>
+</ul>
+<h2>Édition inline</h2>
+<ul>
+<li>Déclencheurs:
+<ul>
+<li>Double‑clic sur une cellule; F2/Enter depuis la cellule focus</li>
+<li>Escape annule; Enter valide; Tab/Shift+Tab valide et navigue</li>
+</ul>
+</li>
+<li>Configuration:
+<ul>
+<li>Global: <code>edit.enabled</code> (défaut: true)</li>
+<li>Colonne: <code>column.editable</code> (défaut: true)</li>
+</ul>
+</li>
+<li>Événements:
+<ul>
+<li><code>cell-edit-start</code> ({ rowIndex, field, value })</li>
+<li><code>cell-edit-cancel</code> ({ rowIndex, field, value })</li>
+<li><code>cell-edited</code> ({ rowIndex, field, value }) (mode géré: mutation immédiate)</li>
+<li><code>cell-edit-request</code> ({ rowIndex, field, value }) (mode contrôlé: à confirmer côté app)</li>
+</ul>
+</li>
+<li>Contrôlé (server‑side):
+<ul>
+<li>Passez <code>edit.mode: 'controlled'</code> (global) ou <code>column.editMode: 'controlled'</code> (local). La grille n’écrit pas; elle émet <code>cell-edit-request</code> avec <code>commit()</code> et <code>reject(reason?)</code> dans le payload.</li>
+<li>Exemple:</li>
+</ul>
+</li>
+</ul>
+<pre class="prettyprint source lang-js"><code>grid.updateConfig({ edit: { mode: 'controlled' } });
+grid.addEventListener('cell-edit-request', async (e) => {
+  const { rowIndex, field, value, commit, reject } = e.detail;
+  try {
+    await api.save({ rowIndex, field, value });
+    commit(); // mutation + repaint + cell-edited
+  } catch (err) {
+    reject(String(err)); // cell-edit-cancel + repaint
+  }
+});
+</code></pre>
+<ul>
+<li>Repaint:
+<ul>
+<li><code>grid.repaint()</code> force un repaint des lignes visibles (utile si vous contrôlez la mutation en externe).</li>
+</ul>
+</li>
+<li>Navigation:
+<ul>
+<li>Enter/Tab déplacent à la prochaine cellule éditable (bouclage sur ligne/ligne suivante). La logique saute les colonnes <code>editable: false</code>.</li>
+</ul>
+</li>
+</ul>
+<h3>Éditeurs de cellule (extensible)</h3>
+<ul>
+<li>
+<p>Deux chemins possibles pour définir l’éditeur d’une colonne:</p>
+<ol>
+<li><code>column.editRenderer(ctx)</code> (override local) retourne un HTMLElement à insérer pour l’édition</li>
+<li><code>column.editor = 'text'|'select'|'&lt;typeCustom&gt;'</code> + <code>column.editorParams = {...}</code> (via un registre global)</li>
+</ol>
+</li>
+<li>
+<p>Registre global d’éditeurs:</p>
+<ul>
+<li>Enregistrer un type: <code>grid.registerEditor('myEditor', (ctx) =&gt; HTMLElement)</code></li>
+<li>Résolution par ordre: <code>column.editRenderer</code> &gt; <code>editorRegistry.get(column.editor)</code> &gt; éditeur par défaut <code>'text'</code></li>
+</ul>
+</li>
+<li>
+<p>Signature <code>ctx</code> passée à l’éditeur:</p>
+</li>
+</ul>
+<pre class="prettyprint source"><code>{
+  row, column, value, rowIndex,
+  params,          // column.editorParams (ex: options pour select, textType pour text…)
+  commit({ value, navigate? }),  // commit la valeur ; navigate = { tab: boolean, shift: boolean } optionnel
+  cancel(),        // annule l’édition (Escape)
+  grid             // référence de la grille
+}
+</code></pre>
+<ul>
+<li>
+<p>Éditeurs par défaut fournis:</p>
+<ul>
+<li><code>text</code> (Enter/Escape/Tab gérés, blur commit)
+<ul>
+<li>Contraintes: <code>editorParams.textType = 'any'|'number'|'integer'|'custom'</code></li>
+<li>Validation custom: <code>editorParams.validate(value) =&gt; true|false</code></li>
+<li>Parse custom: <code>editorParams.parse(value) =&gt; any</code></li>
+<li>Optionnel: <code>editorParams.inputType</code> (pour type HTML de l’input)</li>
+</ul>
+</li>
+<li><code>select</code> (liste fermée)
+<ul>
+<li>Options: <code>editorParams.options = Array&lt;string | { value, label? }&gt;</code></li>
+</ul>
+</li>
+</ul>
+</li>
+<li>
+<p>Exemples:</p>
+</li>
+</ul>
+<pre class="prettyprint source lang-js"><code>// Select simple
+{ field: 'status', headerName: 'Status', editable: true, editor: 'select', editorParams: { options: ['New','In Progress','Done'] } }
+
+// Text entier
+{ field: 'qty', headerName: 'Qty', editable: true, editor: 'text', editorParams: { textType: 'integer' } }
+
+// Éditeur custom enregistré globalement
+grid.registerEditor('priority', ({ value, commit, cancel }) => {
+  const el = document.createElement('select');
+  ['Low','Medium','High'].forEach(v => {
+    const o = document.createElement('option'); o.value=v; o.textContent=v; el.appendChild(o);
+  });
+  el.value = value ?? 'Medium';
+  el.addEventListener('change', () => commit({ value: el.value }));
+  el.addEventListener('keydown', (e) => { if (e.key==='Escape') cancel(); if (e.key==='Enter') commit({ value: el.value }); });
+  setTimeout(() => el.focus(), 0);
+  return el;
+});
+// Colonne qui l’utilise
+{ field: 'priority', headerName: 'Priority', editable: true, editor: 'priority' }
+</code></pre></article>
+    </section>
+
+
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a>
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

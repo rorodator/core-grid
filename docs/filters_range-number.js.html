@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: filters/range-number.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: filters/range-number.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import { createElement } from './helpers/element.js';
+import { createFilterActions } from './helpers/actions.js';
+import { addFilterCloseButton } from './helpers/close-button.js';
+
+/**
+ * Registers the 'number-range' filter:
+ * - Two numeric inputs (min/max) using 'between' operator
+ * @param {import('../services/filter-registry.js').FilterRendererRegistry} registry
+ */
+export const registerNumericRangeFilter = (registry) => {
+  registry.register('number-range', ({ column, currentValue = {}, apply, close, clear, labels = {} }) => {
+    const current = currentValue?.value || {};
+    const wrapper = createElement('div', 'filter-popover filter-number-range');
+    const closeLabel = labels.filter?.closeButton || labels.filter?.close || 'Close';
+    addFilterCloseButton(wrapper, () => close(), closeLabel);
+    const title = createElement('div', 'filter-title', {
+      text: `${labels.filter?.title || 'Filter'}: ${column.headerName || column.field}`
+    });
+    const minInput = createElement('input', 'filter-input', {
+      type: 'number',
+      placeholder: labels.filter?.min || 'Min',
+      value: current?.min ?? ''
+    });
+    const maxInput = createElement('input', 'filter-input', {
+      type: 'number',
+      placeholder: labels.filter?.max || 'Max',
+      value: current?.max ?? ''
+    });
+
+    const submit = () => {
+      apply({
+        value: {
+          min: minInput.value === '' ? null : Number(minInput.value),
+          max: maxInput.value === '' ? null : Number(maxInput.value)
+        },
+        operator: 'between',
+        type: column.filterType || 'number-range'
+      });
+    };
+
+    const actions = createFilterActions({
+      labels,
+      onClear: () => {
+        minInput.value = '';
+        maxInput.value = '';
+        submit();
+        clear();
+        close();
+      },
+      onApply: () => {
+        submit();
+        close();
+      }
+    });
+
+    [minInput, maxInput].forEach((input) => {
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          submit();
+          close();
+        }
+        if (event.key === 'Escape') {
+          close();
+        }
+      });
+    });
+
+    wrapper.append(title, minInput, maxInput, actions);
+    setTimeout(() => minInput.focus(), 0);
+    return wrapper;
+  });
+};
+
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a>
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

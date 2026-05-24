@@ -41,26 +41,14 @@ export const defaultLabelsByLocale = {
       filterPlaceholder: 'Filtrer les groupes…',
       removeChip: 'Retirer'
     },
-    columnManager: {
-      title: 'Colonnes',
-      apply: 'Appliquer',
-      close: 'Fermer',
-      visible: 'Visible',
-      pin: 'Épingler',
-      pinNone: 'Aucune',
-      pinLeft: 'Gauche',
-      pinRight: 'Droite'
-    },
-    selection: {
-      headerMenu: 'Sélection',
-      headerMenuAria: 'Actions de sélection',
+    selectionMenu: {
       selectAll: 'Tout sélectionner',
       unselectAll: 'Tout désélectionner',
       selectPage: 'Sélectionner la page',
-      unselectPage: 'Désélectionner la page',
-      headerCheckboxAria: 'Afficher les actions de sélection',
-      rowCheckboxAria: 'Sélectionner la ligne',
-      groupCheckboxAria: 'Sélectionner le groupe'
+      unselectPage: 'Désélectionner la page'
+    },
+    summary: {
+      total: 'Total'
     }
   },
   en: {
@@ -102,26 +90,14 @@ export const defaultLabelsByLocale = {
       filterPlaceholder: 'Filter groups…',
       removeChip: 'Remove'
     },
-    columnManager: {
-      title: 'Columns',
-      apply: 'Apply',
-      close: 'Close',
-      visible: 'Visible',
-      pin: 'Pin',
-      pinNone: 'None',
-      pinLeft: 'Left',
-      pinRight: 'Right'
-    },
-    selection: {
-      headerMenu: 'Selection',
-      headerMenuAria: 'Selection actions',
+    selectionMenu: {
       selectAll: 'Select all rows',
       unselectAll: 'Unselect all rows',
       selectPage: 'Select current page',
-      unselectPage: 'Unselect current page',
-      headerCheckboxAria: 'Open selection actions',
-      rowCheckboxAria: 'Select row',
-      groupCheckboxAria: 'Select group'
+      unselectPage: 'Unselect current page'
+    },
+    summary: {
+      total: 'Total'
     }
   }
 };
@@ -137,34 +113,14 @@ const defaultConfig = {
   filterMode: 'managed',
   sortMode: 'managed',
   paginationMode: 'managed',
-  clipboard: {
-    enabled: true
-  },
   selection: {
     mode: 'single', // single | multi
     showCheckboxes: false,
     primaryKey: null,
     keyGetter: null,
-    /**
-     * When true, clicking a data row selects it (additive with Ctrl/Cmd).
-     * Default: false (explicit opt-in via config/API).
-     */
-    clickToSelect: false,
     groupBehavior: 'none', // 'none' | 'toggle-descendants'
-    columnWidth: 44
-  },
-  /**
-   * Rectangle selection overlay and behavior.
-   */
-  selectionRange: {
-    enabled: true,
-    /**
-     * Where to keep the active focus after extending the rectangle via handles/keyboard.
-     * - 'anchor' (Excel-like): keep focus on the anchor cell (start of selection)
-     * - 'topLeft': move focus to the top-left cell of the rectangle
-     * - 'bottomRight': move focus to the bottom-right cell of the rectangle
-     */
-    activeFocus: 'anchor'
+    columnWidth: 44,
+    rubberBand: false
   },
   columnPinning: {
     enabled: true,
@@ -202,84 +158,48 @@ const defaultConfig = {
     expandedKeys: [],
     filterText: ''
   },
-  /**
-   * Inline editing defaults.
-   */
-  edit: {
-    enabled: true,
-    mode: 'managed', // 'managed' | 'controlled'
-    /**
-     * Post-edit navigation behavior.
-     * - enter: 'stay' | 'move' (default: 'stay')
-     * - esc:   'stay' | 'move' (default: 'stay')
-     */
-    postEditNavigation: {
-      enter: 'stay',
-      esc: 'stay'
-    },
-    /**
-     * Basic undo/redo for managed mode only.
-     */
-    undo: {
-      enabled: true,
-      maxDepth: 200,
-      /**
-       * Enable Ctrl/Cmd+Z (undo), Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y (redo)
-       */
-      hotkeys: true
-    }
-  },
-  /**
-   * Master/Detail defaults.
-   */
-  detail: {
-    enabled: false,
-    rowHeight: 36,              // number | 'auto'
-    showCaret: false,
-    caretColumn: false,
-    caretAffectsSelection: false,
-    singleOpen: false,
-    persistent: false,
-    openKeys: [],
-    onGroups: 'leaf-only',      // 'none' | 'group-only' | 'leaf-only'
-    maxOpen: null,              // null = unlimited
-    animated: true,
-    density: 'normal',          // 'compact' | 'normal' | 'relaxed'
-    export: 'none',             // 'none' | 'text' | 'html'
-    exportExtractor: null
-  },
-  /**
-   * Infinite scroll minimal mode (append-on-demand).
-   */
-  infiniteScroll: {
-    enabled: false,
-    pageSize: 200,
-    thresholdPx: 400
-  },
   rowHeight: 36,
   bufferSize: 5,
   filterTrigger: 'blur',
   filterPresets: {},
   theme: {},
-  themePreset: 'light',
-  /**
-   * UI state persistence configuration.
-   */
-  state: {
-    persist: false,
-    include: null,          // null => all sections
-    exclude: null,          // array of sections to exclude
-    key: 'core-grid:state',
-    debounceMs: 250,
-    storage: 'local',       // 'local' | 'custom'
-    save: null,             // async (snapshot, { key }) => void
-    load: null              // async ({ key }) => snapshot|null
-  },
   locale: 'fr',
   labels: defaultLabelsByLocale.fr,
   columnAutoResize: true,
   defaultColumnWidth: 160,
-  debug: false
+  debug: false,
+  summary: {
+    enabled: false,
+    scope: 'filtered' // 'filtered' | 'page' | 'selection'
+  },
+  infiniteScroll: {
+    enabled: false,
+    threshold: 200,
+    blockSize: 50,
+    hasMore: true,
+    loading: false
+  },
+  edit: {
+    enabled: true,
+    mode: 'managed',
+    fillHandle: false,
+    undo: true
+  },
+  clipboard: {
+    enabled: true
+  },
+  featureColumns: {
+    rowNumbers: {
+      enabled: false,
+      headerName: '#',
+      width: 48,
+      pinned: 'left',
+      startAt: 1
+    }
+  },
+  frozenRows: {
+    top: 0
+  }
 };
 
 export default defaultConfig;

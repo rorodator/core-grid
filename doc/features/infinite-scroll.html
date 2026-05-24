@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/infinite-scroll">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Infinite scroll loads data incrementally as the user approaches the bottom of the viewport.
+  The grid emits <code>data-request</code> when the scroll position crosses a threshold; your handler
+  fetches the next block and appends it with <code>appendRows()</code>. Loading and end-of-stream
+  states are surfaced via <code>setInfiniteScrollLoading</code> and <code>setInfiniteScrollHasMore</code>.
+</p>
+
+<h2>Typical flow</h2>
+<ol>
+  <li>Start with a small initial batch and <code>infiniteScroll.hasMore: true</code>.</li>
+  <li>On <code>data-request</code>, set loading, fetch, <code>appendRows(batch)</code>, clear loading.</li>
+  <li>When the server has no more rows, call <code>setInfiniteScrollHasMore(false)</code>.</li>
+</ol>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">50 initial rows — scroll to the bottom to load blocks of 40 (up to 240). Or force a load with the button.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground tall"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import {
+  initDocPage, mountGrid, sampleRows, docGridDefaults, renderDemoActions, setDemoStatus, renderCodeBlocks, DOC_ROW_COUNT
+} from '../assets/js/doc-common.js';
+
+initDocPage({ title: 'Infinite scroll', page: 'features/infinite-scroll' });
+
+const BLOCK = 40;
+const INITIAL = 50;
+const MAX_ROWS = DOC_ROW_COUNT + 40;
+let loading = false;
+let loadedCount = INITIAL;
+
+function statusMsg() {
+  return loadedCount >= MAX_ROWS
+    ? `${loadedCount} rows · hasMore: false`
+    : `${loadedCount} rows · scroll or use "Load block" (${MAX_ROWS} max)`;
+}
+
+function loadNextBlock(grid) {
+  if (loading) return statusMsg();
+  if (loadedCount >= MAX_ROWS) {
+    grid.setInfiniteScrollHasMore(false);
+    return statusMsg();
+  }
+  loading = true;
+  grid.setInfiniteScrollLoading(true);
+  setTimeout(() => {
+    const batch = sampleRows(BLOCK, loadedCount);
+    loadedCount += BLOCK;
+    grid.appendRows(batch);
+    grid.setInfiniteScrollLoading(false);
+    loading = false;
+    if (loadedCount >= MAX_ROWS) grid.setInfiniteScrollHasMore(false);
+    setDemoStatus(`${statusMsg()} · latest: ${batch[0].name} → ${batch[batch.length - 1].name}`);
+  }, 350);
+  return 'Loading…';
+}
+
+function resetDemo(grid) {
+  loadedCount = INITIAL;
+  loading = false;
+  grid.setConfig({
+    ...docGridDefaults(),
+    data: sampleRows(INITIAL),
+    pagination: false,
+    infiniteScroll: { enabled: true, blockSize: BLOCK, hasMore: true, threshold: 120 }
+  });
+  setDemoStatus(statusMsg());
+}
+
+const grid = mountGrid('demo', {
+  data: sampleRows(INITIAL),
+  infiniteScroll: { enabled: true, blockSize: BLOCK, hasMore: true, threshold: 120 }
+});
+grid.addEventListener('data-request', () => loadNextBlock(grid));
+
+renderDemoActions([
+  { label: 'Load next block', onClick: () => loadNextBlock(grid) },
+  { label: 'Reset', onClick: () => { resetDemo(grid); return statusMsg(); } },
+  { label: 'Stop stream', onClick: () => { grid.setInfiniteScrollHasMore(false); return 'hasMore = false'; } }
+]);
+setDemoStatus(statusMsg());
+renderCodeBlocks(`pagination: false,
+infiniteScroll: { enabled: true, blockSize: 40, hasMore: true }`, `grid.addEventListener('data-request', async () => {
+  grid.setInfiniteScrollLoading(true);
+  grid.appendRows(await fetchChunk());
+  grid.setInfiniteScrollLoading(false);
+});
+grid.setInfiniteScrollHasMore(false);`);
+</script>
+</body></html>

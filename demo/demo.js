@@ -65,7 +65,6 @@ const baseColumns = [
     field: 'price',
     headerName: 'Prix',
     formatter: ({ value }) => `€${Number(value).toFixed(2)}`,
-    export: { type: 'currency', currency: '€', decimals: 2 },
     filterable: true,
     filterType: 'number-range'
   },
@@ -73,7 +72,6 @@ const baseColumns = [
     field: 'change',
     headerName: 'Variation',
     formatter: ({ value }) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`,
-    export: { type: 'percent', scale: 'percent', decimals: 2 },
     filterable: true,
     filterType: 'number-range'
   },
@@ -81,7 +79,6 @@ const baseColumns = [
     field: 'listedAt',
     headerName: 'Introduction',
     width: 140,
-    export: { type: 'date' },
     filterable: true,
     filterType: 'date-range'
   },
@@ -90,24 +87,22 @@ const baseColumns = [
     headerName: 'Volume',
     width: 160,
     formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR'),
-    export: { type: 'integer' },
     filterable: true,
     filterParams: { operator: 'greaterThan', placeholder: '≥ Volume' }
   },
-  { field: 'pe', headerName: 'P/E', width: 120, formatter: ({ value }) => (value || 0).toFixed(2), export: { type: 'number', decimals: 2 } },
-  { field: 'pb', headerName: 'P/B', width: 120, formatter: ({ value }) => (value || 0).toFixed(2), export: { type: 'number', decimals: 2 } },
-  { field: 'dividend', headerName: 'Dividende', width: 140, formatter: ({ value }) => `${(value || 0).toFixed(2)}%`, export: { type: 'percent', scale: 'percent', decimals: 2 } },
+  { field: 'pe', headerName: 'P/E', width: 120, formatter: ({ value }) => (value || 0).toFixed(2) },
+  { field: 'pb', headerName: 'P/B', width: 120, formatter: ({ value }) => (value || 0).toFixed(2) },
+  { field: 'dividend', headerName: 'Dividende', width: 140, formatter: ({ value }) => `${(value || 0).toFixed(2)}%` },
   {
     field: 'marketCap',
     headerName: 'Market Cap',
     width: 180,
-    formatter: ({ value }) => `${((value ?? 0) / 1_000_000_000).toFixed(2)}B`,
-    export: { type: 'integer' }
+    formatter: ({ value }) => `${((value ?? 0) / 1_000_000_000).toFixed(2)}B`
   },
-  { field: 'beta', headerName: 'Bêta', width: 110, formatter: ({ value }) => (value || 0).toFixed(2), export: { type: 'number', decimals: 2 } },
-  { field: 'avgVolume', headerName: 'Vol. moyen', width: 180, formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR'), export: { type: 'integer' } },
-  { field: 'high52', headerName: 'Plus haut 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}`, export: { type: 'currency', currency: '€', decimals: 2 } },
-  { field: 'low52', headerName: 'Plus bas 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}`, export: { type: 'currency', currency: '€', decimals: 2 } },
+  { field: 'beta', headerName: 'Bêta', width: 110, formatter: ({ value }) => (value || 0).toFixed(2) },
+  { field: 'avgVolume', headerName: 'Vol. moyen', width: 180, formatter: ({ value }) => (value ?? 0).toLocaleString('fr-FR') },
+  { field: 'high52', headerName: 'Plus haut 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}` },
+  { field: 'low52', headerName: 'Plus bas 52s', width: 160, formatter: ({ value }) => `€${(value || 0).toFixed(2)}` },
   {
     field: 'country',
     headerName: 'Pays',
@@ -150,20 +145,18 @@ const baseColumns = [
   }
 ];
 
-customElements.whenDefined('core-grid').then(() => {
-  grid.setConfig({
-    columns: baseColumns,
-    data: localData,
-    pagination: { page: 1, pageSize: 50, totalRows: localData.length },
-    selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
-    locale: 'fr',
-    columnAutoResize: false,
-    filterTrigger: 'blur',
-    columnPinning: { enabled: true, allowedPositions: 'both', defaultPosition: 'left' },
-    toolbar: { visible: true },
-    diagnostics: { visible: false },
-    theme: {}
-  });
+grid.setConfig({
+  columns: baseColumns,
+  data: localData,
+  pagination: { page: 1, pageSize: 50, totalRows: localData.length },
+  selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
+  locale: 'fr',
+  columnAutoResize: false,
+  filterTrigger: 'blur',
+  columnPinning: { enabled: true, allowedPositions: 'both', defaultPosition: 'left' },
+  toolbar: { visible: false },
+  diagnostics: { visible: false },
+  theme: {}
 });
 
 configEditor.value = JSON.stringify({
@@ -295,8 +288,10 @@ grid.addEventListener('filter-request', (event) => {
 
 grid.addEventListener('sort-request', (event) => {
   if (!serverMode) return;
-  const { field, direction } = event.detail;
-  serverState.sorts = direction ? [{ field, direction }] : [];
+  const { sortModel, model } = event.detail;
+  serverState.sorts = Array.isArray(sortModel)
+    ? sortModel
+    : (Array.isArray(model) ? model : []);
   applyServerResponse();
 });
 
@@ -522,14 +517,53 @@ localeSelect.addEventListener('change', (event) => {
   grid.setLanguage(event.target.value);
 });
 
+const lightTheme = {
+  '--core-grid-bg': '#fafafa',
+  '--core-grid-header-bg': '#e1e5ec',
+  '--core-grid-header-color': '#0d1117',
+  '--core-grid-row-bg': '#ffffff',
+  '--core-grid-row-alt-bg': '#f3f4f6',
+  '--core-grid-border-color': '#d0d7e3',
+  '--core-grid-accent': '#2563eb',
+  '--core-grid-row-hover-bg': '#e8ecf5',
+  '--core-grid-row-selected-bg': '#dbeafe',
+  '--core-grid-pin-color': '#2563eb',
+  '--core-grid-filter-bg': '#ffffff',
+  '--core-grid-filter-color': '#0d1117',
+  '--core-grid-filter-border': '#cbd5f5',
+  '--core-grid-pin-popover-bg': '#ffffff',
+  '--core-grid-pin-popover-color': '#0d1117',
+  '--core-grid-pin-popover-border': '#d0d7e3'
+};
+
+const darkTheme = {
+  '--core-grid-bg': '#0f172a',
+  '--core-grid-header-bg': '#1e293b',
+  '--core-grid-header-color': '#f8fafc',
+  '--core-grid-row-bg': '#101828',
+  '--core-grid-row-alt-bg': '#0b1220',
+  '--core-grid-row-hover-bg': '#1f2a3f',
+  '--core-grid-row-selected-bg': '#1d355b',
+  '--core-grid-border-color': '#334155',
+  '--core-grid-accent': '#60a5fa',
+  '--core-grid-pin-color': '#60a5fa',
+  '--core-grid-filter-bg': '#0f172a',
+  '--core-grid-filter-color': '#f8fafc',
+  '--core-grid-filter-border': '#334155',
+  '--core-grid-pin-popover-bg': '#1e293b',
+  '--core-grid-pin-popover-color': '#f8fafc',
+  '--core-grid-pin-popover-border': '#334155'
+};
+
 themeSelect.addEventListener('change', (event) => {
   const value = event.target.value;
-  // Support 'light' | 'dark' | 'bnp' (and future presets)
-  grid.setThemePreset(value);
+  if (value === 'light') {
+    grid.setTheme(lightTheme);
+  } else {
+    grid.setTheme(darkTheme);
+  }
 });
 
-customElements.whenDefined('core-grid').then(() => {
 themeSelect.value = 'light';
-grid.setThemePreset('light');
-});
+grid.setTheme(lightTheme);
 

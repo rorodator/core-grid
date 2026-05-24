@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+</head>
+<body data-page="api/events">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Listen for grid lifecycle and interaction events on the <code>&lt;core-grid&gt;</code> element via
+  <code>addEventListener</code>. Event names use kebab-case; payloads are in <code>event.detail</code>.
+</p>
+
+<h2>Lifecycle</h2>
+<table class="doc-table"><tr><th>Event</th><th>Detail</th></tr>
+<tr><td><code>grid-ready</code></td><td><code>{ version }</code></td></tr>
+<tr><td><code>grid-log</code></td><td>Debug log entries</td></tr></table>
+
+<h2>Data &amp; pagination</h2>
+<table class="doc-table"><tr><th>Event</th><th>Detail</th></tr>
+<tr><td><code>page-request</code></td><td><code>{ page, pageSize }</code></td></tr>
+<tr><td><code>page-changed</code></td><td>Managed pagination page change</td></tr>
+<tr><td><code>data-request</code></td><td><code>{ startIndex, count, scrollTop }</code> (infinite scroll)</td></tr>
+<tr><td><code>sort-request</code></td><td><code>{ field, direction, sortModel, model }</code></td></tr>
+<tr><td><code>filter-request</code></td><td><code>{ field, filter, model }</code></td></tr></table>
+
+<h2>Selection &amp; columns</h2>
+<table class="doc-table">
+<tr><td><code>selection-changed</code></td><td>Array of selected keys</td></tr>
+<tr><td><code>column-pin-change</code></td><td><code>{ field, pinned }</code></td></tr>
+<tr><td><code>column-resize</code></td><td>Column resize payload</td></tr>
+<tr><td><code>columns-model-change</code></td><td>Full column model</td></tr></table>
+
+<h2>Clipboard</h2>
+<table class="doc-table">
+<tr><td><code>clipboard-copy</code></td><td><code>{ text, rows }</code> — TSV written to clipboard</td></tr>
+<tr><td><code>clipboard-paste</code></td><td><code>{ matrix, start }</code> — parsed TSV applied from active cell</td></tr>
+<tr><td><code>clipboard-error</code></td><td><code>{ type: 'copy'|'paste', error }</code></td></tr></table>
+
+<h2>Grouping &amp; detail</h2>
+<table class="doc-table">
+<tr><td><code>grouping-change</code></td><td><code>{ columns, enabled }</code></td></tr>
+<tr><td><code>group-open</code> / <code>group-close</code></td><td>Group expand/collapse</td></tr>
+<tr><td><code>detail-open</code> / <code>detail-close</code></td><td>Master/detail panels</td></tr></table>
+
+<h2>Editing</h2>
+<table class="doc-table">
+<tr><td><code>cell-edit-start</code></td><td>Inline edit started</td></tr>
+<tr><td><code>cell-edited</code></td><td>Commit in managed mode; <code>paste: true</code> when from clipboard</td></tr>
+<tr><td><code>cell-edit-request</code></td><td>Controlled mode with <code>commit()</code> / <code>reject()</code></td></tr>
+<tr><td><code>cell-edit-cancel</code></td><td>Edit cancelled</td></tr></table>
+
+<div class="doc-code"><div class="doc-code-header">Example</div><pre>grid.addEventListener('selection-changed', (e) => {
+  console.log('Selection', e.detail);
+});
+grid.addEventListener('clipboard-copy', ({ detail }) => {
+  console.log('Copied TSV', detail.text);
+});
+grid.addEventListener('sort-request', ({ detail }) => {
+  fetchSorted(detail.sortModel).then(rows => grid.setData(rows, { controlled: true }));
+});</pre></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import { initDocPage } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Events', page: 'api/events' });
+</script>
+</body></html>

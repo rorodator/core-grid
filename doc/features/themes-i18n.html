@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/themes-i18n">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Visual identity is driven by CSS custom properties (<code>--core-grid-*</code>) with bundled presets
+  (light, dark, BNP). Labels for toolbar, filters, pagination, and diagnostics can be overridden per locale
+  via <code>setLanguage</code> and <code>setLabels</code>.
+</p>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Compare the doc header selectors (global) with the buttons below (single grid).</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Themes & i18n', page: 'features/themes-i18n' });
+const grid = mountGrid('demo', { toolbar: { visible: true }, diagnostics: { visible: true } });
+renderDemoActions([
+  { label: 'Theme Light', onClick: () => { grid.setThemePreset('light'); return "setThemePreset('light')"; } },
+  { label: 'Theme Dark', onClick: () => { grid.setThemePreset('dark'); return "setThemePreset('dark')"; } },
+  { label: 'Theme BNP', onClick: () => { grid.setThemePreset('bnp'); return "setThemePreset('bnp')"; } },
+  { label: 'Language EN', onClick: () => { grid.setLanguage('en'); return 'setLanguage(\'en\') — toolbar/diagnostics labels'; } },
+  { label: 'Language FR', onClick: () => { grid.setLanguage('fr'); return "setLanguage('fr')"; } },
+  { label: 'Custom export label', onClick: () => {
+    grid.setLabels({ exportCSV: 'Download CSV (custom)' });
+    return 'setLabels({ exportCSV: ... })';
+  }}
+]);
+setDemoStatus('200 rows · toolbar + diagnostics to inspect labels');
+renderCodeBlocks(`locale: 'en',
+themePreset: 'light'`, `grid.setThemePreset('bnp');
+grid.setLanguage('en');
+grid.setLabels({ exportCSV: 'Download CSV' });
+grid.setTheme({ '--core-grid-accent': '#2563eb' });`);
+</script>
+</body></html>

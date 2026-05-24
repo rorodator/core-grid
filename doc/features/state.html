@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/state">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  <code>getState()</code> captures a serializable snapshot of the grid — column order and widths, sort model,
+  filters, grouping, expanded groups, selection, pagination, and more. Restore it with <code>setState()</code>
+  to persist user layouts across sessions or share desk configurations.
+</p>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Change sort/filters/selection, save, reset, then restore from localStorage.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+const STORAGE_KEY = 'mygrid-doc-state-demo';
+initDocPage({ title: 'State persistence', page: 'features/state' });
+const grid = mountGrid('demo', {
+  selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' }
+});
+renderDemoActions([
+  { label: 'Apply sort + filter', onClick: () => {
+    grid.setSortModel([{ field: 'price', direction: 'desc' }]);
+    grid.setFilterModel({ sector: { field: 'sector', value: 'Tech', operator: 'equals', type: 'text' } });
+    return 'Sort price ↓ + sector Tech — customize then save';
+  }},
+  { label: 'Save state', onClick: () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(grid.getState()));
+    return 'State saved to localStorage';
+  }},
+  { label: 'Reset grid', onClick: () => {
+    grid.setSortModel([]);
+    grid.clearAllFilters();
+    grid.clearSelection();
+    return 'Sort/filters/selection cleared';
+  }},
+  { label: 'Restore state', onClick: () => {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return 'Nothing to restore — save first';
+    grid.setState(JSON.parse(raw));
+    return 'State restored (sort, filters, columns…)';
+  }}
+]);
+setDemoStatus('200 rows · save after customizing the grid');
+renderCodeBlocks(`const state = grid.getState();
+localStorage.setItem('grid', JSON.stringify(state));`, `grid.setState(JSON.parse(localStorage.getItem('grid')));
+// Includes sorting, filters, column model, expandedKeys…`);
+</script>
+</body></html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/summary">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Column footers can display aggregates — sum, average, min, max — computed over a configurable scope:
+  all filtered rows, the current page, or the current selection. This mirrors desk totals at the bottom
+  of trading grids without a separate summary component.
+</p>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Footer active: volume=sum, price=average. Filter or select rows to see the scope change.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, sampleColumns, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Footer summary', page: 'features/summary' });
+const columns = sampleColumns().map((c) => {
+  if (c.field === 'volume') return { ...c, summary: 'sum' };
+  if (c.field === 'price') return { ...c, summary: 'avg' };
+  return c;
+});
+const grid = mountGrid('demo', {
+  columns,
+  summary: { enabled: true, scope: 'filtered' },
+  selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' }
+});
+renderDemoActions([
+  { label: 'Summary ON (filtered)', onClick: () => { grid.updateConfig({ summary: { enabled: true, scope: 'filtered' } }); return 'scope: filtered'; } },
+  { label: 'Scope selection', onClick: () => { grid.updateConfig({ summary: { enabled: true, scope: 'selection' } }); return 'scope: selection — select some rows'; } },
+  { label: 'Summary OFF', onClick: () => { grid.updateConfig({ summary: { enabled: false } }); return 'Footer hidden'; } },
+  { label: 'Filter Tech (footer)', onClick: () => {
+    grid.setFilterModel({ sector: { field: 'sector', value: 'Tech', operator: 'equals', type: 'text' } });
+    grid.updateConfig({ summary: { enabled: true, scope: 'filtered' } });
+    return 'Tech filter + aggregates on filtered rows';
+  }}
+]);
+setDemoStatus('200 rows · footer volume=sum, price=avg');
+renderCodeBlocks(`summary: { enabled: true, scope: 'filtered' },
+columns: [{ field: 'volume', summary: 'sum' }, { field: 'price', summary: 'avg' }]`, `grid.updateConfig({ summary: { enabled: true, scope: 'selection' } });
+grid.updateColumns([{ field: 'volume', summary: 'max' }]);`);
+</script>
+</body></html>

@@ -1,0 +1,4741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: grid-element.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: grid-element.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import { ConfigManager } from './core/config-manager.js';
+import { GridLogger } from './core/logger.js';
+import { DataController } from './controllers/data-controller.js';
+import { PaginationController } from './controllers/pagination-controller.js';
+import { SelectionController } from './controllers/selection-controller.js';
+import { computeVirtualRange, getOffsetStyle } from './services/virtual-scroll.js';
+import { exportData } from './services/export-service.js';
+import { FilterRendererRegistry, FilterOperatorRegistry, registerDefaultFilterRenderers } from './services/filter-registry.js';
+import { baseStyles } from './styles/base.js';
+import { EditorRegistry, registerDefaultEditors } from './services/editor-registry.js';
+import { cloneValue } from './utils/object.js';
+import { hasFilterValue } from './utils/filter-utils.js';
+import { resolveSummaryValue } from './utils/summary-utils.js';
+import { getThemePreset } from './config/theme-presets.js';
+import { injectFeatureColumns, isFeatureColumn } from './config/feature-columns.js';
+import { EditHistory } from './services/edit-history.js';
+import { rowsToTsv, parseClipboardTsv } from './services/clipboard-service.js';
+
+const SELECTION_FIELD = '__core_grid_selection__';
+const SELECTION_COLUMN_WIDTH = 44;
+
+const template = document.createElement('template');
+template.innerHTML = `
+  &lt;style>${baseStyles}&lt;/style>
+  &lt;div class="grid-root">
+    &lt;div class="grid-toolbar">
+      &lt;div class="toolbar-left">
+        &lt;button data-action="export-csv">CSV&lt;/button>
+        &lt;button data-action="export-xls">XLS&lt;/button>
+      &lt;/div>
+      &lt;div class="toolbar-right">
+        &lt;span class="rows-info">&lt;/span>
+      &lt;/div>
+    &lt;/div>
+    &lt;div class="grid-group-panel" hidden>
+      &lt;input type="search" class="group-panel-filter" aria-label="Filtrer les groupes" />
+      &lt;div class="group-panel-dropzone" aria-live="polite">&lt;/div>
+    &lt;/div>
+    &lt;div class="grid-header">
+      &lt;div class="grid-header-left">&lt;/div>
+      &lt;div class="grid-header-scroll">
+        &lt;div class="grid-header-center">&lt;/div>
+      &lt;/div>
+      &lt;div class="grid-header-right">&lt;/div>
+    &lt;/div>
+    &lt;div class="grid-frozen-top" hidden>&lt;/div>
+    &lt;div class="grid-body">
+      &lt;div class="grid-scroll">
+        &lt;div class="grid-rows">
+          &lt;div class="grid-virtual">&lt;/div>
+        &lt;/div>
+        &lt;div class="selection-rubber-band" hidden>&lt;/div>
+      &lt;/div>
+      &lt;div class="grid-empty" hidden>No data&lt;/div>
+      &lt;div class="grid-infinite-loading" hidden>&lt;/div>
+    &lt;/div>
+    &lt;div class="grid-footer" hidden>&lt;/div>
+    &lt;div class="grid-popovers">&lt;/div>
+    &lt;div class="grid-pagination">&lt;/div>
+    &lt;div class="diagnostics" hidden>&lt;/div>
+  &lt;/div>
+`;
+
+export class CoreGridElement extends HTMLElement {
+  static get observedAttributes() {
+    return ['data', 'columns'];
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this.shadowRoot.appendChild(template.content.cloneNode(true));
+
+    this.configManager = new ConfigManager();
+    this.filterRegistry = new FilterRendererRegistry();
+    registerDefaultFilterRenderers(this.filterRegistry);
+    this.operatorRegistry = new FilterOperatorRegistry();
+    this.filterPresets = new Map();
+
+    this.logger = new GridLogger({ level: 'info', emit: (payload) => this.#emit('grid-log', payload) });
+    this.dataController = new DataController({
+      configManager: this.configManager,
+      logger: this.logger,
+      operatorRegistry: this.operatorRegistry
+    });
+    this.paginationController = new PaginationController({
+      configManager: this.configManager,
+      dataController: this.dataController,
+      logger: this.logger,
+      dispatch: (event, detail) => this.#emit(event, detail)
+    });
+    this.selectionController = new SelectionController({
+      configManager: this.configManager,
+      dispatch: (event, detail) => this.#emit(event, detail)
+    });
+    this.editorRegistry = new EditorRegistry();
+    registerDefaultEditors(this.editorRegistry);
+    this.editHistory = new EditHistory();
+
+    this.state = {
+      virtualRange: { startIndex: 0, endIndex: 0 },
+      editing: null,
+      columnOrder: [],
+      activeFilterField: null,
+      activeFilterElement: null,
+      activeFilterAnchor: null,
+      activePinField: null,
+      activePinElement: null,
+      activePinAnchor: null,
+      pinnedOffsets: { left: {}, right: {} },
+      pinBoundaries: { right: null },
+      previousPagination: null,
+      lastPaginationInference: null,
+      lastPaginationPayload: null,
+      activeExportMenu: null,
+      verticalScrollbarWidth: 0,
+      groupExpansion: new Map(),
+      groupSignature: null,
+      detailOpen: new Set(),
+      detailHeights: new Map(),
+      detailObservers: new Map(),
+      detailRaf: null,
+      selectionAnchorIndex: null,
+      infiniteScrollPending: false,
+      activeCell: null,
+      fillDrag: null,
+      rubberBand: null,
+      editHistorySnapshot: null
+    };
+    this.state.detailOpenOrder = [];
+    this.state.activeColumnsManager = null;
+    this.columnDragLocked = false;
+    this.handleWindowResize = () => {
+      this.#applyPinnedOffsets();
+      this.#paintRows();
+      this.#syncVerticalScrollbarGap();
+    };
+
+    this.#cacheElements();
+    this.#bindToolbar();
+    this.#bindGroupPanel();
+    this.#bindScroll();
+    this.#bindOutsideClick();
+    this.#bindKeyboard();
+    this.#bindRubberBand();
+    this.#applyTheme(this.configManager.get().theme);
+    this.addEventListener('selection-changed', () => {
+      // When grouping is enabled, avoid re-rendering the header to prevent micro width shifts.
+      // Only repaint rows (checkboxes, tri-state).
+      if (this.#shouldRenderSelectionColumn() &amp;&amp; !this.#isGroupingEnabled()) {
+        this.#renderHeader();
+        this.#applyPinnedOffsets();
+        this.#syncVerticalScrollbarGap();
+      }
+      this.#paintRows();
+      this.#renderDiagnostics();
+    });
+  }
+
+  connectedCallback() {
+    if (!this.hasAttribute('tabindex')) {
+      this.setAttribute('tabindex', '0');
+    }
+    this.#render();
+    this.#emit('grid-ready', { version: '1.0.0' });
+    window.addEventListener('resize', this.handleWindowResize);
+    this.#syncVerticalScrollbarGap();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener('resize', this.handleWindowResize);
+  }
+
+  attributeChangedCallback(name, _, newValue) {
+    if (!newValue) {
+      return;
+    }
+    if (name === 'data') {
+      this.setData(this.#safeJsonParse(newValue));
+    }
+    if (name === 'columns') {
+      this.setColumns(this.#safeJsonParse(newValue));
+    }
+  }
+
+  /**
+  * Completely replaces the grid configuration.
+  * Applies the theme, (re)loads data if provided, and triggers a full render.
+  * @param {object} config - Full configuration (columns, data, pagination, grouping, etc.)
+   */
+  setConfig(config = {}) {
+    this.#resetPinState();
+    this.configManager.replace(config);
+    this.#applyTheme(this.configManager.get().theme);
+    // Initialize detail open state from config if provided
+    const initOpen = (this.configManager.get().detail?.openKeys) || [];
+    this.state.detailOpen = new Set(initOpen);
+    if (Array.isArray(config.data)) {
+      this.dataController.setRows(config.data, { controlled: config.dataMode === 'controlled' });
+    }
+    this.#render();
+  }
+
+  /**
+  * Incrementally updates the grid configuration.
+  * Synchronizes dependencies (data, pagination, grouping) if needed and re-renders the UI.
+  * Emits `grouping-change` and `group-filter-options-change` events when applicable.
+  * @param {object} partial - Configuration fragment to merge
+   */
+  updateConfig(partial = {}) {
+    const prevGroupingSignature = this.#getGroupingSignature();
+    const prevGroupingOptions = (this.configManager.get().grouping || {});
+    const prevNormalize = prevGroupingOptions.filterNormalize;
+    const prevFilterBy = Array.isArray(prevGroupingOptions.filterBy) ? prevGroupingOptions.filterBy.slice() : undefined;
+    this.configManager.update(partial);
+    const nextGroupingSignature = this.#getGroupingSignature();
+    const groupingChanged = prevGroupingSignature !== nextGroupingSignature;
+    const config = this.configManager.get();
+    const hasGroupingUpdate = Object.prototype.hasOwnProperty.call(partial, 'grouping');
+    const needsDataSync = groupingChanged || hasGroupingUpdate || Array.isArray(partial.data);
+    if (needsDataSync) {
+      const sourceRows = Array.isArray(config.data) &amp;&amp; config.data.length
+        ? config.data
+        : this.dataController.getAllRows();
+      if (Array.isArray(sourceRows)) {
+        this.dataController.setRows(sourceRows, { controlled: config.dataMode === 'controlled' });
+      }
+    }
+    if (groupingChanged) {
+      this.state.groupExpansion = new Map();
+      this.#emit('grouping-change', { columns: this.#getGroupingOrder(), enabled: this.#isGroupingEnabled() });
+    }
+    // Emit event when group filter options are modified
+    const nextGroupingOptions = (this.configManager.get().grouping || {});
+    const nextNormalize = nextGroupingOptions.filterNormalize;
+    const nextFilterBy = Array.isArray(nextGroupingOptions.filterBy) ? nextGroupingOptions.filterBy : undefined;
+    const filterByChanged = JSON.stringify(prevFilterBy || []) !== JSON.stringify(nextFilterBy || []);
+    if (prevNormalize !== nextNormalize || filterByChanged) {
+      this.#emit('group-filter-options-change', {
+        filterNormalize: nextNormalize,
+        filterBy: nextFilterBy
+      });
+    }
+    if (partial.theme) {
+      this.#applyTheme(partial.theme);
+    }
+    // Apply detail openKeys from config if provided
+    if (partial.detail &amp;&amp; Array.isArray(partial.detail.openKeys)) {
+      this.state.detailOpen = new Set(partial.detail.openKeys.filter((k) => k !== undefined &amp;&amp; k !== null));
+    }
+    this.#render();
+  }
+
+  /**
+  * Replaces the data displayed by the grid.
+  * @param {Array&lt;object>} rows - Data rows
+  * @param {{ controlled?: boolean }} options - Controlled mode (server-side)
+   */
+  setData(rows = [], options = {}) {
+    const config = this.configManager.get();
+    const controlled = options.controlled ?? config.dataMode === 'controlled';
+    this.configManager.update({ data: rows });
+    this.dataController.setRows(rows, { controlled });
+    this.state.infiniteScrollPending = false;
+    this.#render();
+  }
+
+  /**
+   * Appends rows to the current dataset (useful with infinite scroll).
+   * @param {Array&lt;object>} rows
+   * @param {{ controlled?: boolean }} [options]
+   */
+  appendRows(rows = [], options = {}) {
+    const config = this.configManager.get();
+    const controlled = options.controlled ?? config.dataMode === 'controlled';
+    const currentData = Array.isArray(config.data) ? config.data : [];
+    const nextData = currentData.concat(Array.isArray(rows) ? rows : []);
+    this.configManager.update({ data: nextData });
+    this.dataController.appendRows(rows, { controlled });
+    this.state.infiniteScrollPending = false;
+    this.#render();
+  }
+
+  /**
+   * Updates the infinite scroll loading flag and refreshes the loading row.
+   * @param {boolean} loading
+   */
+  setInfiniteScrollLoading(loading = false) {
+    const infiniteScroll = this.configManager.get().infiniteScroll || {};
+    this.configManager.update({
+      infiniteScroll: { ...infiniteScroll, loading: Boolean(loading) }
+    });
+    this.#renderInfiniteLoading();
+  }
+
+  /**
+   * Updates whether more rows can be fetched via infinite scroll.
+   * @param {boolean} hasMore
+   */
+  setInfiniteScrollHasMore(hasMore = true) {
+    const infiniteScroll = this.configManager.get().infiniteScroll || {};
+    this.configManager.update({
+      infiniteScroll: { ...infiniteScroll, hasMore: Boolean(hasMore) }
+    });
+    this.#renderInfiniteLoading();
+  }
+
+  setColumns(columns = []) {
+    this.#resetPinState();
+    this.state.columnOrder = [];
+    this.updateConfig({ columns });
+  }
+
+  setLabels(labels = {}) {
+    this.configManager.updateLabels(labels);
+    this.#render();
+  }
+
+  setLanguage(locale) {
+    this.configManager.setLocale(locale);
+    this.#render();
+  }
+
+  enablePagination() {
+    const pagination = this.configManager.get().pagination || {};
+    const previous = this.state.previousPagination;
+    const pageSize = previous?.pageSize || pagination.pageSize || 50;
+    const totalRows = this.dataController.getRows().length;
+    const maxPage = Math.max(1, Math.ceil((totalRows || 0) / pageSize));
+    let currentIndex = this.state.virtualRange?.startIndex || 0;
+    if (pagination.enabled === false) {
+      const viewport = this.$?.scroll || this.$?.body;
+      if (viewport) {
+        const rowHeight = this.configManager.get().rowHeight || 36;
+        currentIndex = Math.floor(viewport.scrollTop / rowHeight);
+      }
+    }
+    this.state.lastPaginationInference = {
+      currentIndex,
+      pageSize,
+      totalRows
+    };
+    const inferredPage = Math.min(Math.max(1, Math.floor(currentIndex / pageSize) + 1), maxPage);
+    this.state.lastPaginationPayload = {
+      ...pagination,
+      enabled: true,
+      page: inferredPage,
+      pageSize,
+      totalRows
+    };
+    this.updateConfig({
+      pagination: {
+        ...pagination,
+        enabled: true,
+        page: inferredPage,
+        pageSize,
+        totalRows
+      }
+    });
+    this.state.previousPagination = null;
+    requestAnimationFrame(() => this.#resetScrollPosition());
+  }
+
+  disablePagination() {
+    const pagination = this.configManager.get().pagination || {};
+    if (pagination.enabled !== false) {
+      this.state.previousPagination = {
+        page: pagination.page || 1,
+        pageSize: pagination.pageSize || 50
+      };
+    }
+    this.updateConfig({
+      pagination: { ...pagination, enabled: false }
+    });
+  }
+
+  /**
+  * Pins a column on the requested side.
+   * @param {string} field
+   * @param {'left'|'right'} position
+   */
+  pinColumn(field, position) {
+    const column = this.configManager.getColumns().find((col) => col.field === field);
+    if (!column) return;
+    if (!this.#isColumnPinningAllowed(column)) return;
+    const resolvedPosition = this.#resolvePinPosition(position, column);
+    if (!resolvedPosition) return;
+    if (column.pinned === resolvedPosition) return;
+    this.#emit('column-pin-change', { field, pinned: resolvedPosition });
+    this.#updateSingleColumn(field, { pinned: resolvedPosition });
+  }
+
+/** Unpins the column `field`. */
+  unpinColumn(field) {
+    const column = this.configManager.getColumns().find((col) => col.field === field);
+    if (!column) return;
+    if (!this.#isColumnPinningAllowed(column)) return;
+    if (!column.pinned) return;
+    this.#emit('column-pin-change', { field, pinned: null });
+    this.#updateSingleColumn(field, { pinned: undefined });
+  }
+
+  /**
+  * Updates the CSS tokens of the current theme (see README).
+   * @param {object} tokens
+   */
+  setTheme(tokens = {}) {
+    this.configManager.updateTheme(tokens);
+    this.#applyTheme(tokens);
+    this.#render();
+  }
+
+  /**
+   * Applies a built-in theme preset (`light`, `dark`, `bnp`).
+   * @param {'light'|'dark'|'bnp'} name
+   */
+  setThemePreset(name) {
+    const preset = getThemePreset(name);
+    if (!preset) {
+      this.logger?.warn?.('Unknown theme preset', { name });
+      return;
+    }
+    this.setTheme(preset);
+  }
+
+  /** Undoes the last managed inline edit when `edit.undo` is enabled. */
+  undoEdit() {
+    if (this.configManager.get().edit?.undo === false) return;
+    const entry = this.editHistory.undo();
+    if (!entry) return;
+    this.dataController.updateCell(entry.rowIndex, entry.field, entry.oldValue);
+    this.#emit('cell-edited', { rowIndex: entry.rowIndex, field: entry.field, value: entry.oldValue, undo: true });
+    this.#paintRows();
+    this.#renderFooter();
+  }
+
+  /** Redoes the last undone edit when `edit.undo` is enabled. */
+  redoEdit() {
+    if (this.configManager.get().edit?.undo === false) return;
+    const entry = this.editHistory.redo();
+    if (!entry) return;
+    this.dataController.updateCell(entry.rowIndex, entry.field, entry.newValue);
+    this.#emit('cell-edited', { rowIndex: entry.rowIndex, field: entry.field, value: entry.newValue, redo: true });
+    this.#paintRows();
+    this.#renderFooter();
+  }
+
+  /** Registers a custom cell editor. */
+  registerEditor(type, renderer) {
+    this.editorRegistry.register(type, renderer);
+  }
+
+  /** Forces a repaint of visible rows. */
+  repaint() {
+    this.#updateVirtualRange();
+    this.#paintRows();
+    this.#renderDiagnostics();
+  }
+
+  enableDebug(enable = true) {
+    this.updateConfig({ debug: enable });
+  }
+
+
+/** Selects all rows in the dataset (not only the current page). */
+  selectAllRows() {
+    const rows = this.dataController.getAllRows();
+    this.selectionController.selectAll(rows);
+  }
+
+/** Clears the selection. */
+  clearSelection() {
+    this.selectionController.clear();
+  }
+
+/** Returns the currently selected keys. */
+  getSelectedKeys() {
+    return this.selectionController.getSelectedKeys();
+  }
+
+  /**
+  * Sets a key computation function for selection.
+   * @param {(row: object) => string|number} getter
+   */
+  setSelectionKeyGetter(getter) {
+    const selection = this.configManager.get().selection || {};
+    this.updateConfig({
+      selection: {
+        ...selection,
+        keyGetter: typeof getter === 'function' ? getter : null
+      }
+    });
+  }
+
+  /** Shows the toolbar (export buttons) at the top of the grid. */
+  showToolbar() {
+    const toolbar = this.configManager.get().toolbar || {};
+    this.updateConfig({ toolbar: { ...toolbar, visible: true } });
+  }
+
+  /** Hides the export toolbar. */
+  hideToolbar() {
+    const toolbar = this.configManager.get().toolbar || {};
+    this.updateConfig({ toolbar: { ...toolbar, visible: false } });
+  }
+
+  /**
+   * Opens the detail row for the given key.
+   * @param {string|number} key
+   * @param {object} [row]
+   * @param {number} [rowIndex]
+   */
+  openRowDetail(key, row, rowIndex) {
+    if (key === undefined || key === null) return;
+    const detail = this.configManager.get().detail || {};
+    if (!detail.enabled) return;
+    // Respect onGroups: only allow on leaf rows unless 'group-only'
+    if (this.#isGroupingEnabled() &amp;&amp; detail.onGroups === 'group-only') {
+      // opening a data row is not allowed in group-only mode
+      if (row &amp;&amp; !row.__group) return;
+    }
+    // singleOpen: close others
+    if (detail.singleOpen &amp;&amp; this.state.detailOpen.size) {
+      for (const k of Array.from(this.state.detailOpen)) {
+        if (k !== key) {
+          this.closeRowDetail(k);
+        }
+      }
+    }
+    if (!this.state.detailOpen.has(key)) {
+      this.state.detailOpen.add(key);
+      // LRU: track open order
+      const idx = this.state.detailOpenOrder.indexOf(key);
+      if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
+      this.state.detailOpenOrder.push(key);
+      // Enforce maxOpen
+      const max = this.configManager.get().detail?.maxOpen || 0;
+      while (max > 0 &amp;&amp; this.state.detailOpenOrder.length > max) {
+        const oldest = this.state.detailOpenOrder.shift();
+        if (oldest != null &amp;&amp; oldest !== key) {
+          this.closeRowDetail(oldest);
+        }
+      }
+      // persist open keys if requested (do it BEFORE emitting so listeners see latest)
+      this.#syncDetailOpenKeysToConfig();
+      this.#emit('detail-open', { key, rowIndex });
+      this.#updateVirtualRange();
+      this.#paintRows();
+      // animate fade-in if enabled
+      if (detail.animated !== false) {
+        const el = this.$?.virtual?.querySelector?.(`.detail-row`);
+        if (el) {
+          el.classList.add('detail-fade-in');
+          setTimeout(() => el.classList.remove('detail-fade-in'), 220);
+        }
+      }
+    }
+  }
+
+  /**
+   * Closes the detail row for the given key.
+   * @param {string|number} key
+   * @param {object} [row]
+   * @param {number} [rowIndex]
+   */
+  closeRowDetail(key, row, rowIndex) {
+    if (key === undefined || key === null) return;
+    const detail = this.configManager.get().detail || {};
+    if (!detail.enabled) return;
+    if (!this.state.detailOpen.has(key)) return;
+
+    // State must stay synchronous so batch APIs, maxOpen LRU and getOpenDetailKeys() stay consistent.
+    this.state.detailOpen.delete(key);
+    const idx = this.state.detailOpenOrder.indexOf(key);
+    if (idx !== -1) this.state.detailOpenOrder.splice(idx, 1);
+    this.state.detailHeights.delete(key);
+    if (this.state.detailContent) this.state.detailContent.delete(key);
+    if (this.state.detailRaf) {
+      cancelAnimationFrame(this.state.detailRaf);
+      this.state.detailRaf = null;
+    }
+    const obs = this.state.detailObservers.get(key);
+    if (obs &amp;&amp; typeof obs.disconnect === 'function') {
+      obs.disconnect();
+    }
+    this.state.detailObservers.delete(key);
+    this.#syncDetailOpenKeysToConfig();
+    this.#emit('detail-close', { key, rowIndex });
+
+    const container = this.$?.virtual;
+    const detailEl = container?.querySelector?.(`.detail-row#detail-for-${String(key)}`)
+      || container?.querySelector?.('.detail-row');
+    if (detail.animated !== false &amp;&amp; detailEl) {
+      detailEl.classList.add('detail-fade-out');
+      setTimeout(() => {
+        this.#updateVirtualRange();
+        this.#paintRows();
+      }, 180);
+      return;
+    }
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  /**
+   * Toggles the detail row for the given key.
+   * @param {string|number} key
+   * @param {object} [row]
+   * @param {number} [rowIndex]
+   */
+  toggleRowDetail(key, row, rowIndex) {
+    if (this.isDetailOpen(key)) {
+      this.closeRowDetail(key, row, rowIndex);
+    } else {
+      this.openRowDetail(key, row, rowIndex);
+    }
+  }
+
+  /** Returns whether the detail row for `key` is currently open. */
+  isDetailOpen(key) {
+    return this.state.detailOpen.has(key);
+  }
+
+  /** Sets the master/detail renderer function at runtime. */
+  setDetailRenderer(renderer) {
+    const detail = this.configManager.get().detail || {};
+    this.updateConfig({ detail: { ...detail, renderer: typeof renderer === 'function' ? renderer : null } });
+  }
+
+  /** Closes all open detail rows. */
+  closeAllDetails() {
+    if (!this.state.detailOpen.size) return;
+    this.state.detailOpen.clear();
+    this.state.detailOpenOrder = [];
+    this.#updateVirtualRange();
+    this.#paintRows();
+    this.#syncDetailOpenKeysToConfig();
+  }
+
+  /** Invalidates cached height for a given detail key and remeasures if visible. */
+  invalidateDetail(key) {
+    if (key === undefined || key === null) return;
+    this.state.detailHeights.delete(key);
+    if (this.state.detailContent) this.state.detailContent.delete(key);
+    // if visible, re-render detail area to trigger measurement
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  /** Batch open details by keys. */
+  openDetails(keys = []) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    list.forEach((k) => this.openRowDetail(k));
+  }
+  /** Batch close details by keys. */
+  closeDetails(keys = []) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    list.forEach((k) => this.closeRowDetail(k));
+  }
+  /** Batch toggle details by keys. */
+  toggleDetails(keys = []) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    list.forEach((k) => this.toggleRowDetail(k));
+  }
+  /** Returns current open detail keys. */
+  getOpenDetailKeys() {
+    return Array.from(this.state.detailOpen);
+  }
+
+  #syncDetailOpenKeysToConfig() {
+    const detail = this.configManager.get().detail || {};
+    if (detail.persistent !== true) return;
+    const openKeys = Array.from(this.state.detailOpen);
+    this.configManager.update({ detail: { ...detail, openKeys } });
+    this.#emit('detail-openkeys-change', { openKeys });
+  }
+
+  /**
+  * Exports data as CSV/XLS.
+  * Supported scopes: 'all' | 'page' | 'selection' | 'selection-page' | 'grouped'
+   * @param {{ type?: 'csv'|'xls', scope?: string, includeAggregates?: boolean, includeTotals?: boolean }} options
+   */
+  export(options = {}) {
+    if (options?.scope === 'grouped' &amp;&amp; this.#isGroupingEnabled()) {
+      const { rows, columns } = this.#resolveGroupedExport(options);
+      exportData({ rows, columns, ...options });
+      return;
+    }
+    let rows = this.#resolveExportRows(options.scope);
+    let columns = this.configManager.getColumns();
+    // Detail export integration (non-grouped): append synthetic column if requested
+    const detailCfg = this.configManager.get().detail || {};
+    const wantDetail = detailCfg.export &amp;&amp; detailCfg.export !== 'none';
+    if (wantDetail) {
+      const detailField = '__core_detail__';
+      const detailHeader = 'Detail';
+      const withDetail = rows.map((row) => {
+        const value = this.#getDetailExportValue(row, detailCfg.export);
+        return { ...row, [detailField]: value };
+      });
+      rows = withDetail;
+      columns = [...columns, { field: detailField, headerName: detailHeader }];
+    }
+    exportData({ rows, columns, ...options });
+  }
+
+  /**
+   * Returns a normalized column model (ordered, with visibility and pin info).
+   * @returns {Array&lt;{field:string, headerName?:string, hidden?:boolean, pinned?:'left'|'right', width?:number, index:number, groupable?:boolean, filterable?:boolean, editable?:boolean}>}
+   */
+  getColumnsModel() {
+    const columns = this.configManager.getColumns() || [];
+    const order = this.state.columnOrder?.length ? this.state.columnOrder : columns.map((c) => c.field);
+    const byField = new Map(columns.map((c) => [c.field, c]));
+    const ordered = order.map((f) => byField.get(f)).filter(Boolean);
+    const seen = new Set(ordered.map((c) => c.field));
+    columns.forEach((c) => { if (!seen.has(c.field)) ordered.push(c); });
+    return ordered.map((c, idx) => ({
+      field: c.field,
+      headerName: c.headerName,
+      hidden: c.hidden === true,
+      pinned: c.pinned,
+      width: c.width,
+      index: idx,
+      groupable: c.groupable !== false,
+      filterable: c.filterable !== false,
+      editable: c.editable !== false
+    }));
+  }
+
+  /**
+   * Applies a complete columns model (order, visibility, pin, widths).
+   * Order is given by the array order.
+   * @param {Array&lt;{field:string, hidden?:boolean, pinned?:'left'|'right'|undefined, width?:number}>} model
+   */
+  setColumnsModel(model = []) {
+    if (!Array.isArray(model) || !model.length) return;
+    const current = this.configManager.getColumns() || [];
+    const map = new Map(current.map((c) => [c.field, c]));
+    const nextOrder = model.map((m) => m.field).filter((f) => map.has(f));
+    const nextColumns = model.map((m) => {
+      const base = map.get(m.field);
+      if (!base) return null;
+      const pinned = !m.pinned || m.pinned === 'none' ? undefined : m.pinned;
+      const width = typeof m.width === 'number' ? Math.max(60, Math.floor(m.width)) : base.width;
+      return {
+        ...base,
+        hidden: m.hidden === true,
+        pinned,
+        width
+      };
+    }).filter(Boolean);
+    // append any untouched columns
+    current.forEach((c) => {
+      if (!nextOrder.includes(c.field)) {
+        nextColumns.push({ ...c });
+      }
+    });
+    this.updateColumns(nextColumns);
+    this.state.columnOrder = nextColumns.map((c) => c.field);
+    this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  /**
+   * Sets the order of columns by fields.
+   * @param {string[]} order
+   */
+  setColumnOrder(order = []) {
+    if (!Array.isArray(order) || !order.length) return;
+    const columns = this.configManager.getColumns() || [];
+    const map = new Map(columns.map((c) => [c.field, c]));
+    const reordered = order.map((f) => map.get(f)).filter(Boolean);
+    columns.forEach((c) => { if (!order.includes(c.field)) reordered.push(c); });
+    this.updateColumns(reordered);
+    this.state.columnOrder = reordered.map((c) => c.field);
+    this.#emit('column-order-change', { columns: reordered });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  /**
+   * Sets visibility for a single column.
+   * @param {string} field
+   * @param {boolean} visible
+   */
+  setColumnVisibility(field, visible) {
+    if (!field) return;
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      c.field === field ? { ...c, hidden: visible === false } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('column-visibility-change', { field, hidden: visible === false });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  showColumns(fields = []) {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      set.has(c.field) ? { ...c, hidden: false } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  hideColumns(fields = []) {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      set.has(c.field) ? { ...c, hidden: true } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  pinColumns(fields = [], pos = 'left') {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const pinned = pos === 'right' ? 'right' : 'left';
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      set.has(c.field) ? { ...c, pinned } : c
+    ));
+    this.updateColumns(columns);
+    fields.forEach((f) => this.#emit('column-pin-change', { field: f, pinned }));
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  unpinColumns(fields = []) {
+    if (!Array.isArray(fields) || !fields.length) return;
+    const set = new Set(fields);
+    const columns = (this.configManager.getColumns() || []).map((c) => {
+      if (!set.has(c.field)) return c;
+      const copy = { ...c };
+      delete copy.pinned;
+      return copy;
+    });
+    this.updateColumns(columns);
+    fields.forEach((f) => this.#emit('column-pin-change', { field: f, pinned: undefined }));
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  setColumnWidth(field, width) {
+    if (!field || typeof width !== 'number') return;
+    const w = Math.max(60, Math.floor(width));
+    const columns = (this.configManager.getColumns() || []).map((c) => (
+      c.field === field ? { ...c, width: w } : c
+    ));
+    this.updateColumns(columns);
+    this.#emit('column-resize', { columns });
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  openColumnsManager() {
+    this.#openColumnsManager(this.$?.toolbar?.querySelector?.('[data-action="columns-manager"]') || this.$?.toolbar);
+  }
+
+  closeColumnsManager() {
+    this.#closeColumnsManager();
+  }
+
+  /**
+   * Returns a serializable snapshot of the current UI state (columns, order, widths, visibility,
+   * sorting, filters, grouping, detail open keys, selection, pagination).
+   * Intended for persistence via localStorage and later restoration with setState().
+   * @returns {object}
+   */
+  getState() {
+    const config = this.configManager.get();
+    const ordered = this.state.columnOrder &amp;&amp; this.state.columnOrder.length
+      ? this.state.columnOrder.slice()
+      : (config.columns || []).map((c) => c.field);
+    const columns = (config.columns || []).map((c) => ({
+      field: c.field,
+      width: c.width || null,
+      pinned: c.pinned || null,
+      hidden: c.hidden === true
+    }));
+    const sorting = this.dataController.sortModel || [];
+    const filters = this.dataController.getFilterModel ? this.dataController.getFilterModel() : {};
+    const grouping = config.grouping || {};
+    const expandedKeys = this.getExpandedKeys?.() || [];
+    const detail = config.detail || {};
+    const openDetailKeys = this.getOpenDetailKeys?.() || [];
+    const pagination = config.pagination || {};
+    const selection = this.selectionController?.getSelectedKeys?.() || [];
+    return {
+      columns,
+      columnOrder: ordered,
+      sorting,
+      filters,
+      grouping: {
+        enabled: grouping.enabled === true,
+        columns: (grouping.columns || []).slice(),
+        expandedKeys,
+        filterText: grouping.filterText || '',
+        filterBy: grouping.filterBy || undefined,
+        filterNormalize: grouping.filterNormalize || undefined
+      },
+      detail: {
+        enabled: detail.enabled === true,
+        openKeys: openDetailKeys
+      },
+      pagination: {
+        enabled: pagination.enabled !== false,
+        page: pagination.page || 1,
+        pageSize: pagination.pageSize || 50
+      },
+      selection
+    };
+  }
+
+  /**
+   * Applies a previously captured state (see getState()).
+   * This merges into the current configuration and triggers a render.
+   * @param {object} state
+   */
+  setState(state = {}) {
+    if (!state || typeof state !== 'object') return;
+    const currentCols = this.configManager.getColumns().map((c) => ({ ...c }));
+    // Merge column props by field
+    if (Array.isArray(state.columns)) {
+      const map = new Map(currentCols.map((c) => [c.field, c]));
+      state.columns.forEach((entry) => {
+        const col = map.get(entry.field);
+        if (!col) return;
+        if (typeof entry.width === 'number') col.width = entry.width;
+        if (entry.pinned === 'left' || entry.pinned === 'right' || entry.pinned === null) {
+          col.pinned = entry.pinned || undefined;
+        }
+        if (typeof entry.hidden === 'boolean') col.hidden = entry.hidden;
+      });
+    }
+    // Apply column order (reorder columns array)
+    let nextColumns = currentCols;
+    if (Array.isArray(state.columnOrder) &amp;&amp; state.columnOrder.length) {
+      const map = new Map(currentCols.map((c) => [c.field, c]));
+      nextColumns = state.columnOrder.map((f) => map.get(f)).filter(Boolean);
+      // append any missing (new) columns
+      currentCols.forEach((c) => { if (!state.columnOrder.includes(c.field)) nextColumns.push(c); });
+    }
+    const payload = { columns: nextColumns };
+    // Sorting / Filters
+    if (Array.isArray(state.sorting)) {
+      this.dataController.setSortModel(state.sorting);
+    }
+    if (state.filters &amp;&amp; typeof state.filters === 'object') {
+      this.dataController.setFilterModel(state.filters);
+    }
+    // Grouping
+    if (state.grouping &amp;&amp; typeof state.grouping === 'object') {
+      payload.grouping = {
+        ...this.configManager.get().grouping,
+        enabled: state.grouping.enabled === true,
+        columns: Array.isArray(state.grouping.columns) ? state.grouping.columns.filter(Boolean) : undefined,
+        filterText: state.grouping.filterText || '',
+        filterBy: state.grouping.filterBy || this.configManager.get().grouping.filterBy,
+        filterNormalize: state.grouping.filterNormalize || this.configManager.get().grouping.filterNormalize
+      };
+      if (Array.isArray(state.grouping.expandedKeys)) {
+        this.setExpandedKeys?.(state.grouping.expandedKeys);
+      }
+    }
+    // Detail
+    if (state.detail &amp;&amp; typeof state.detail === 'object') {
+      payload.detail = {
+        ...this.configManager.get().detail,
+        enabled: state.detail.enabled === true
+      };
+      if (Array.isArray(state.detail.openKeys)) {
+        this.openDetails?.(state.detail.openKeys);
+      }
+    }
+    // Pagination
+    if (state.pagination &amp;&amp; typeof state.pagination === 'object') {
+      payload.pagination = {
+        ...this.configManager.get().pagination,
+        enabled: state.pagination.enabled !== false,
+        page: Math.max(1, Number(state.pagination.page) || 1),
+        pageSize: Math.max(1, Number(state.pagination.pageSize) || 50)
+      };
+    }
+    // Selection
+    if (Array.isArray(state.selection)) {
+      const rows = this.dataController.getRows();
+      const keySet = new Set(state.selection);
+      this.selectionController.clear();
+      rows.forEach((row) => {
+        const key = this.selectionController.getKey(row);
+        if (keySet.has(key)) {
+          this.selectionController.setRowSelected(row, true);
+        }
+      });
+    }
+    this.updateConfig(payload);
+  }
+
+  #resolveExportRows(scope) {
+    const allRows = this.dataController.getAllRows?.() || this.configManager.get().data || [];
+    const displayedRows = this.#getDisplayRows();
+    const selectedKeys = new Set(this.selectionController.getSelectedKeys());
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const keyFor = (row) => this.selectionController.getKey(row);
+    if (scope === 'page') {
+      return displayedRows;
+    }
+    if (scope === 'selection') {
+      if (!selectionEnabled || !selectedKeys.size) return [];
+      return allRows.filter((row) => selectedKeys.has(keyFor(row)));
+    }
+    if (scope === 'selection-page') {
+      if (!selectionEnabled || !selectedKeys.size) return [];
+      return displayedRows.filter((row) => selectedKeys.has(keyFor(row)));
+    }
+    return allRows;
+  }
+
+  #getDetailExportValue(row, mode) {
+    try {
+      const detailCfg = this.configManager.get().detail || {};
+      const key = this.selectionController.getKey(row);
+      // Prefer explicit extractor if provided
+      if (typeof detailCfg.exportExtractor === 'function') {
+        // Provide cached html if available
+        const html = this.state.detailContent?.get?.(key) || '';
+        const out = detailCfg.exportExtractor({ row, key, html, mode });
+        return out == null ? '' : String(out);
+      }
+      // Fallback: use cached rendered HTML if any
+      const html = this.state.detailContent?.get?.(key) || '';
+      if (!html) return '';
+      if (mode === 'html') return html;
+      // strip tags for text mode
+      return String(html).replace(/&lt;[^>]*>/g, '').replace(/\\s+/g, ' ').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+  * Builds rows/columns for grouped export.
+  * - Adds a synthetic `Group` column (indentation by level)
+  * - Injects configured aggregates into the corresponding columns
+   * @param {{ includeAggregates?: boolean, includeTotals?: boolean }} [options]
+   * @returns {{ rows: Array&lt;object>, columns: Array&lt;object> }}
+   * @private
+   */
+  #resolveGroupedExport({ includeAggregates = true, includeTotals = true } = {}) {
+    const originalColumns = this.configManager.getColumns();
+    const grouping = this.configManager.get().grouping || {};
+    const aggregations = grouping.aggregations || {};
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree) || !tree.length) {
+      return { rows: [], columns: originalColumns };
+    }
+    // Columns: add a first synthetic "Group" column, keep others, aggregates will fill their matching fields
+    const groupColumn = { field: '__group', headerName: 'Group', width: 220 };
+    const columns = [groupColumn, ...originalColumns];
+    const labelFormatter = typeof grouping.groupLabelFormatter === 'function' ? grouping.groupLabelFormatter : null;
+    const rows = [];
+    const buildLabel = (node) => {
+      const defaultText = `${node.label}: ${node.value} (${node.count})`;
+      if (labelFormatter) {
+        const out = labelFormatter({ node, aggregates: node.aggregates, level: node.level });
+        if (typeof out === 'string') return out;
+        // Node instance -> strip textContent for CSV/XLS
+        if (out &amp;&amp; out.textContent) return out.textContent;
+      }
+      return defaultText;
+    };
+    const indent = (level) => '  '.repeat(Math.max(0, level || 0));
+    const traverse = (nodes) => {
+      nodes.forEach((node) => {
+        if (node.__group) {
+          if (!node.totalRow || includeTotals) {
+            const entry = { __group: `${indent(node.level)}${buildLabel(node)}` };
+            if (includeAggregates &amp;&amp; node.aggregates) {
+              Object.keys(aggregations || {}).forEach((field) => {
+                entry[field] = node.aggregates[field];
+              });
+            }
+            rows.push(entry);
+          }
+          traverse(node.children || []);
+          return;
+        }
+        if (node.__leaf &amp;&amp; node.row) {
+          const data = {};
+          originalColumns.forEach((col) => {
+            data[col.field] = node.row[col.field];
+          });
+          rows.push(data);
+        }
+      });
+    };
+    traverse(tree);
+    return { rows, columns };
+  }
+
+  updateColumns(columns = []) {
+    const nextColumns = Array.isArray(columns) &amp;&amp; columns.length ? columns : this.configManager.getColumns();
+    this.updateConfig({ columns: nextColumns });
+  }
+
+  updateRows(partialRows = []) {
+    const merged = this.configManager.get().data.map((row, index) => ({
+      ...row,
+      ...(partialRows[index] || {})
+    }));
+    this.setData(merged);
+  }
+
+  enableGroupingDragDrop() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, groupable: true } });
+  }
+
+  disableGroupingDragDrop() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, groupable: false } });
+  }
+
+  setGroupingColumns(columns = []) {
+    const normalizedColumns = Array.isArray(columns) ? columns.filter(Boolean) : [];
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({
+      grouping: {
+        ...grouping,
+        enabled: normalizedColumns.length > 0,
+        columns: normalizedColumns
+      }
+    });
+  }
+
+  removeGroupingColumn(field) {
+    if (!field) return;
+    const currentOrder = this.#getGroupingOrder();
+    const nextOrder = currentOrder.filter((col) => col !== field);
+    this.setGroupingColumns(nextOrder);
+  }
+
+  enableGroupFilter() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, filterable: true } });
+  }
+
+  disableGroupFilter() {
+    const grouping = this.configManager.get().grouping || {};
+    this.updateConfig({ grouping: { ...grouping, filterable: false } });
+  }
+
+  setGroupingFilter(text = '') {
+    const grouping = this.configManager.get().grouping || {};
+    const filterText = typeof text === 'string' ? text : String(text ?? '');
+    this.updateConfig({
+      grouping: {
+        ...grouping,
+        filterText
+      }
+    });
+    const options = this.configManager.get().grouping || {};
+    this.#emit('group-filter-change', {
+      text: filterText,
+      filterNormalize: options.filterNormalize,
+      filterBy: options.filterBy
+    });
+  }
+
+  registerRenderer(kind, type, renderer) {
+    if (kind === 'filter') {
+      this.filterRegistry.register(type, renderer);
+      return;
+    }
+    this.logger.warn('registerRenderer : type non supporté', { kind, type });
+  }
+
+  registerFilterOperator(name, handler) {
+    this.operatorRegistry.register(name, handler);
+  }
+
+  setFilterModel(model = {}) {
+    this.dataController.setFilterModel(cloneValue(model));
+    this.#render();
+  }
+
+  getFilterModel() {
+    return cloneValue(this.dataController.getFilterModel());
+  }
+
+  /**
+   * Replaces the sort model and refreshes header indicators.
+   * In managed mode, rows are re-sorted client-side; in controlled mode, only UI state is updated.
+   * @param {Array&lt;{ field: string, direction?: 'asc'|'desc' }>} model
+   */
+  setSortModel(model = []) {
+    this.dataController.setSortModel(cloneValue(model));
+    this.#render();
+  }
+
+  /** Returns a copy of the current sort model. */
+  getSortModel() {
+    return cloneValue(this.dataController.getSortModel());
+  }
+
+  clearFilter(field) {
+    if (!field) {
+      this.clearAllFilters();
+      return;
+    }
+    const model = this.getFilterModel();
+    if (model[field]) {
+      delete model[field];
+      this.dataController.setFilterModel(model);
+      this.#emit('filter-clear', { field });
+      if (this.configManager.get().filterMode === 'controlled') {
+        this.#emit('filter-request', { field, filter: null, model });
+      }
+      this.#render();
+    }
+  }
+
+  clearAllFilters() {
+    this.dataController.setFilterModel({});
+    this.#emit('filter-clear', { field: null });
+    if (this.configManager.get().filterMode === 'controlled') {
+      this.#emit('filter-request', { field: null, filter: null, model: {} });
+    }
+    this.#render();
+  }
+
+  saveFilterPreset(name) {
+    if (!name) return;
+    this.filterPresets.set(name, this.getFilterModel());
+  }
+
+  loadFilterPreset(name) {
+    if (!this.filterPresets.has(name)) return;
+    const preset = cloneValue(this.filterPresets.get(name));
+    this.dataController.setFilterModel(preset);
+    this.#emit('filter-preset-loaded', { name, model: preset });
+    if (this.configManager.get().filterMode === 'controlled') {
+      this.#emit('filter-request', { field: null, filter: null, model: preset });
+    }
+    this.#render();
+  }
+
+  #cacheElements() {
+    const header = this.shadowRoot.querySelector('.grid-header');
+    const headerScroll = header.querySelector('.grid-header-scroll');
+    const headerCenter = headerScroll.querySelector('.grid-header-center');
+    const headerLeft = header.querySelector('.grid-header-left');
+    const headerRight = header.querySelector('.grid-header-right');
+    const body = this.shadowRoot.querySelector('.grid-body');
+    const scroll = body.querySelector('.grid-scroll');
+    const rowsContainer = scroll.querySelector('.grid-rows');
+    const popovers = this.shadowRoot.querySelector('.grid-popovers');
+    this.$ = {
+      root: this.shadowRoot.querySelector('.grid-root'),
+      toolbar: this.shadowRoot.querySelector('.grid-toolbar'),
+      rowsInfo: this.shadowRoot.querySelector('.rows-info'),
+      groupPanel: this.shadowRoot.querySelector('.grid-group-panel'),
+      groupPanelDropzone: this.shadowRoot.querySelector('.group-panel-dropzone'),
+      groupPanelFilter: this.shadowRoot.querySelector('.group-panel-filter'),
+      header,
+      headerScroll,
+      headerCenter,
+      headerLeft,
+      headerRight,
+      body,
+      scroll,
+      rows: rowsContainer,
+      virtual: rowsContainer.querySelector('.grid-virtual'),
+      popovers,
+      empty: this.shadowRoot.querySelector('.grid-empty'),
+      infiniteLoading: this.shadowRoot.querySelector('.grid-infinite-loading'),
+      footer: this.shadowRoot.querySelector('.grid-footer'),
+      frozenTop: this.shadowRoot.querySelector('.grid-frozen-top'),
+      rubberBand: this.shadowRoot.querySelector('.selection-rubber-band'),
+      pagination: this.shadowRoot.querySelector('.grid-pagination'),
+      diagnostics: this.shadowRoot.querySelector('.diagnostics')
+    };
+    // ARIA role on the rows container for assistive navigation
+    if (this.$?.rows) {
+      this.$.rows.setAttribute('role', 'treegrid');
+    }
+  }
+
+  #bindToolbar() {
+    this.$.toolbar.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const action = button.dataset.action;
+      if (action === 'export-csv') {
+        this.#handleExportRequest('csv', button);
+      }
+      if (action === 'export-xls') {
+        this.#handleExportRequest('xls', button);
+      }
+      if (action === 'columns-manager') {
+        this.#toggleColumnsManager(button);
+      }
+    });
+    // Ensure a "Columns" button exists on the left area
+    const left = this.$?.toolbar?.querySelector?.('.toolbar-left');
+    if (left &amp;&amp; !left.querySelector('[data-action="columns-manager"]')) {
+      const btn = document.createElement('button');
+      const labels = this.configManager.get().labels || {};
+      const cm = labels.columnManager || {};
+      btn.textContent = cm.title || 'Columns';
+      btn.dataset.action = 'columns-manager';
+      left.appendChild(btn);
+    }
+  }
+
+  #bindGroupPanel() {
+    if (!this.$?.groupPanelDropzone) return;
+    const dropzone = this.$.groupPanelDropzone;
+    dropzone.addEventListener('dragover', (event) => {
+      // Always prevent default behavior on dragover to allow drop (Safari/Firefox)
+      const grouping = this.configManager.get().grouping || {};
+      if (grouping.groupable === false) return;
+      event.preventDefault();
+      dropzone.classList.add('drag-over');
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'copy';
+      }
+    });
+    dropzone.addEventListener('dragleave', (event) => {
+      if (!event.currentTarget?.contains(event.relatedTarget)) {
+        dropzone.classList.remove('drag-over');
+      }
+    });
+    dropzone.addEventListener('drop', (event) => {
+      const grouping = this.configManager.get().grouping || {};
+      event.preventDefault();
+      dropzone.classList.remove('drag-over');
+      if (grouping.groupable === false) return;
+      this.#handleGroupPanelDrop(event);
+    });
+    if (this.$?.groupPanelFilter) {
+      this.$.groupPanelFilter.addEventListener('input', (event) => {
+        const grouping = this.configManager.get().grouping || {};
+        if (grouping.filterable === false) return;
+        this.setGroupingFilter(event.target.value);
+      });
+    }
+  }
+
+  #handleExportRequest(type, anchor) {
+    const options = this.#getExportMenuOptions();
+    const paginationEnabled = this.configManager.get().pagination?.enabled !== false;
+    const forceMenu = paginationEnabled || this.#isGroupingEnabled();
+    if (!forceMenu &amp;&amp; options.length &lt;= 1) {
+      this.export({ type, scope: options[0].scope });
+      return;
+    }
+    this.#toggleExportMenu(type, anchor, options);
+  }
+
+  #getExportMenuOptions() {
+    const config = this.configManager.get();
+    const menuLabels = config.labels?.exportMenu || {};
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const selectedCount = this.selectionController.getSelectedKeys().length;
+    const paginationEnabled = config.pagination?.enabled !== false;
+    const translate = (key, fallback) => menuLabels[key] || fallback;
+    const options = [
+      { scope: 'all', label: translate('all', 'All rows'), disabled: false }
+    ];
+    if (this.#isGroupingEnabled()) {
+      options.unshift({ scope: 'grouped', label: translate('grouped', 'Grouped export'), disabled: false });
+    }
+    if (paginationEnabled) {
+      options.push({ scope: 'page', label: translate('page', 'Current page'), disabled: false });
+    }
+    if (selectionEnabled) {
+      options.push({
+        scope: 'selection',
+        label: translate('selection', 'Selected rows'),
+        disabled: selectedCount === 0
+      });
+      if (paginationEnabled) {
+        options.push({
+          scope: 'selection-page',
+          label: translate('selectionPage', 'Selected rows (page)'),
+          disabled: selectedCount === 0
+        });
+      }
+    }
+    return options;
+  }
+
+  #toggleExportMenu(type, anchor, options) {
+    if (this.state.activeExportMenu) {
+      this.#closeExportMenu();
+    }
+    const menu = document.createElement('div');
+    menu.className = 'export-menu';
+    options.forEach((option) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = option.label;
+      button.disabled = option.disabled;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (option.disabled) return;
+        this.#closeExportMenu();
+        this.export({ type, scope: option.scope });
+      });
+      menu.appendChild(button);
+    });
+    this.$.toolbar.appendChild(menu);
+    this.state.activeExportMenu = { element: menu, anchor };
+    this.#repositionExportMenu();
+  }
+
+  #repositionExportMenu() {
+    const menuState = this.state.activeExportMenu;
+    if (!menuState?.element || !menuState.anchor) return;
+    const toolbarRect = this.$.toolbar.getBoundingClientRect();
+    const anchorRect = menuState.anchor.getBoundingClientRect();
+    const left = anchorRect.right - toolbarRect.left - menuState.element.offsetWidth;
+    const top = anchorRect.bottom - toolbarRect.top + 4;
+    menuState.element.style.left = `${left}px`;
+    menuState.element.style.top = `${top}px`;
+  }
+
+  #closeExportMenu() {
+    if (!this.state.activeExportMenu?.element) return;
+    this.state.activeExportMenu.element.remove();
+    this.state.activeExportMenu = null;
+  }
+
+  #bindScroll() {
+    this.$.scroll.addEventListener('scroll', () => {
+      this.#updateVirtualRange();
+      this.#paintRows();
+      if (this.$?.headerScroll) {
+        this.$.headerScroll.scrollLeft = this.$.scroll.scrollLeft;
+      }
+      const footerScroll = this.$.footer?.querySelector?.('.grid-footer-scroll');
+      if (footerScroll) {
+        footerScroll.scrollLeft = this.$.scroll.scrollLeft;
+      }
+      this.#syncVerticalScrollbarGap();
+      this.#maybeRequestMoreData();
+      if (this.state.activeFilterElement &amp;&amp; this.state.activeFilterAnchor) {
+        this.#repositionFilterPopover(this.state.activeFilterElement, this.state.activeFilterAnchor);
+      }
+      if (this.state.activePinElement &amp;&amp; this.state.activePinAnchor) {
+        this.#repositionPinPopover();
+      }
+    });
+  }
+
+  #bindOutsideClick() {
+    this.outsideClickHandler = (event) => {
+      const path = event.composedPath();
+      if (this.state.activeFilterElement) {
+        if (path.includes(this.state.activeFilterElement)) return;
+        if (path.some((node) => node instanceof HTMLElement &amp;&amp; node.classList?.contains('filter-button'))) {
+          return;
+        }
+        this.#closeFilterPopover();
+      }
+      if (this.state.activePinElement) {
+        if (path.includes(this.state.activePinElement)) return;
+        if (path.includes(this.state.activePinAnchor)) return;
+        if (path.some((node) => node instanceof HTMLElement &amp;&amp; node.classList?.contains('pin-button'))) {
+          return;
+        }
+        this.#closePinPopover();
+      }
+      if (this.state.activeExportMenu?.element) {
+        if (
+          path.includes(this.state.activeExportMenu.element) ||
+          path.some((node) => node instanceof HTMLElement &amp;&amp; node.dataset?.action?.startsWith('export-'))
+        ) {
+          return;
+        }
+        this.#closeExportMenu();
+      }
+      if (this.state.activeSelectionMenu?.element) {
+        if (path.includes(this.state.activeSelectionMenu.element)) return;
+        this.#closeSelectionMenu();
+      }
+    };
+    this.shadowRoot.addEventListener('mousedown', this.outsideClickHandler);
+  }
+
+  #resetPinState() {
+    this.#closePinPopover(true);
+    this.state.pinBoundaries = { right: null };
+  }
+
+  #applyTheme(theme = {}) {
+    Object.entries(theme || {}).forEach(([token, value]) => {
+      this.style.setProperty(token.startsWith('--') ? token : `--${token}`, value);
+    });
+  }
+
+  #getFilterTrigger(column) {
+    return column.filterTrigger || this.configManager.get().filterTrigger || 'blur';
+  }
+
+  #shouldRenderSelectionColumn() {
+    const selection = this.configManager.get().selection || {};
+    return selection.mode === 'multi' &amp;&amp; selection.showCheckboxes === true;
+  }
+
+  #getSelectionColumnWidth() {
+    const selection = this.configManager.get().selection || {};
+    return selection.columnWidth || SELECTION_COLUMN_WIDTH;
+  }
+
+  #getAllowedPinDirections() {
+    const allowed = this.configManager.get().columnPinning?.allowedPositions;
+    if (this.configManager.get().columnPinning?.enabled === false || allowed === 'none') {
+      return { left: false, right: false };
+    }
+    if (allowed === 'left') {
+      return { left: true, right: false };
+    }
+    if (allowed === 'right') {
+      return { left: false, right: true };
+    }
+    return { left: true, right: true };
+  }
+
+  #isPinDirectionAllowed(direction) {
+    if (!direction) return true;
+    const allowed = this.#getAllowedPinDirections();
+    if (direction === 'left') return allowed.left;
+    if (direction === 'right') return allowed.right;
+    return true;
+  }
+
+  #resolvePinPosition(requested, column) {
+    const directions = this.#getAllowedPinDirections();
+    const candidates = [
+      requested,
+      column?.preferredPin,
+      this.#getDefaultPinPosition(),
+      directions.left ? 'left' : null,
+      directions.right ? 'right' : null
+    ];
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      if (this.#isPinDirectionAllowed(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  #isPinningGloballyEnabled() {
+    const pinning = this.configManager.get().columnPinning || {};
+    if (pinning.enabled === false) return false;
+    const allowed = this.#getAllowedPinDirections();
+    return allowed.left || allowed.right;
+  }
+
+  #getDefaultPinPosition() {
+    const preference = this.configManager.get().columnPinning?.defaultPosition;
+    if (preference === 'right' &amp;&amp; this.#isPinDirectionAllowed('right')) {
+      return 'right';
+    }
+    if (preference === 'left' &amp;&amp; this.#isPinDirectionAllowed('left')) {
+      return 'left';
+    }
+    if (this.#isPinDirectionAllowed('left')) return 'left';
+    if (this.#isPinDirectionAllowed('right')) return 'right';
+    return null;
+  }
+
+  #isColumnPinningAllowed(column) {
+    if (!column) return false;
+    if (!this.#isPinningGloballyEnabled()) return false;
+    const directions = this.#getAllowedPinDirections();
+    return column.enablePinning !== false &amp;&amp; (directions.left || directions.right);
+  }
+
+  #toggleFilterPopover(column, anchor) {
+    if (this.state.activeFilterField === column.field) {
+      this.#closeFilterPopover();
+      return;
+    }
+    this.#closePinPopover(true);
+    this.#closeFilterPopover(true);
+    const renderer = this.filterRegistry.get(column.filterType || 'text');
+    if (!renderer) {
+      this.logger.warn('Aucun renderer de filtre trouvé', { type: column.filterType });
+      return;
+    }
+    const context = {
+      column,
+      currentValue: this.dataController.getFilterModel()?.[column.field],
+      params: column.filterParams || {},
+      rows: this.#getDisplayRows(),
+      allRows: this.dataController.getAllRows ? this.dataController.getAllRows() : this.dataController.getRows(),
+      trigger: this.#getFilterTrigger(column),
+      apply: (payload) => this.#applyFilter(column.field, payload),
+      close: () => this.#closeFilterPopover(),
+      clear: () => this.clearFilter(column.field),
+      labels: this.configManager.get().labels
+    };
+    const popover = renderer(context);
+    if (!(popover instanceof HTMLElement)) {
+      this.logger.warn('Le renderer de filtre doit retourner un élément DOM', { type: column.filterType });
+      return;
+    }
+    popover.addEventListener('mousedown', (event) => event.stopPropagation());
+    popover.addEventListener('click', (event) => event.stopPropagation());
+    popover.addEventListener('keydown', (event) => event.stopPropagation());
+    this.$.popovers.appendChild(popover);
+    popover.style.left = '0px';
+    this.#repositionFilterPopover(popover, anchor);
+    const filterButton = anchor.querySelector('.filter-button');
+    filterButton?.classList.add('active');
+    this.state.activeFilterField = column.field;
+    this.state.activeFilterElement = popover;
+    this.state.activeFilterAnchor = anchor;
+    this.#emit('filter-open', { column });
+  }
+
+  #closeFilterPopover(silent = false) {
+    if (!this.state.activeFilterElement) return;
+    this.state.activeFilterElement.remove();
+    if (this.state.activeFilterAnchor) {
+      const button = this.state.activeFilterAnchor.querySelector('.filter-button');
+      button?.classList.toggle('active', Boolean(this.dataController.getFilterModel()?.[this.state.activeFilterField]));
+    }
+    const closedField = this.state.activeFilterField;
+    this.state.activeFilterField = null;
+    this.state.activeFilterAnchor = null;
+    this.state.activeFilterElement = null;
+    if (!silent) {
+      this.#emit('filter-close', { field: closedField });
+    }
+  }
+
+  #applyFilter(field, payload = {}) {
+    const model = { ...this.dataController.getFilterModel() };
+    const hasValue = payload &amp;&amp; hasFilterValue(payload.value);
+    if (hasValue) {
+      model[field] = {
+        field,
+        value: payload.value,
+        operator: payload.operator || 'contains',
+        type: payload.type || 'text'
+      };
+    } else {
+      delete model[field];
+    }
+    this.dataController.setFilterModel(model);
+    this.#render();
+    if (this.configManager.get().filterMode === 'controlled') {
+      this.#emit('filter-request', { field, filter: model[field] || null, model });
+    }
+    this.#emit('filter-apply', { field, filter: model[field] || null });
+  }
+
+  #filterIconSVG() {
+    return `
+      &lt;svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        &lt;path d="M3 5h18l-7 8v6l-4 2v-8L3 5z" fill="currentColor">&lt;/path>
+      &lt;/svg>
+    `;
+  }
+
+  #pinIconSVG() {
+    return `
+      &lt;svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        &lt;path d="M14 2l6 6-4.5 4.5V19l-3 2-3-2v-6.5L5 8l6-6h3z" fill="currentColor">&lt;/path>
+      &lt;/svg>
+    `;
+  }
+
+  #repositionFilterPopover(popover, anchor) {
+    requestAnimationFrame(() => {
+      if (!this.state.activeFilterAnchor) return;
+      const rootRect = this.$.root.getBoundingClientRect();
+      const anchorRect = anchor.getBoundingClientRect();
+      let left = anchorRect.left - rootRect.left;
+      const popWidth = popover.offsetWidth;
+      const availableWidth = this.$?.root?.clientWidth || rootRect.width;
+      const maxLeft = Math.max(0, availableWidth - popWidth);
+      left = Math.max(0, Math.min(left, maxLeft));
+      popover.style.left = `${left}px`;
+      const headerRect = this.$.header.getBoundingClientRect();
+      const top = headerRect.bottom - rootRect.top + 4;
+      popover.style.top = `${top}px`;
+    });
+  }
+
+  #isColumnFilterable(column) {
+    return column.filterable !== false;
+  }
+
+  #createFilterButton(column, cell) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'filter-button';
+    button.dataset.field = column.field;
+    button.setAttribute('aria-label', `Filtrer ${column.headerName || column.field}`);
+    if (this.dataController.getFilterModel()?.[column.field]) {
+      button.classList.add('active');
+    }
+    button.innerHTML = this.#filterIconSVG();
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.#toggleFilterPopover(column, cell);
+    });
+    return button;
+  }
+
+  #createPinButton(column) {
+    if (!this.#isColumnPinningAllowed(column)) {
+      return null;
+    }
+    const labels = this.#getPinTranslations();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pin-button';
+    button.dataset.field = column.field;
+    button.innerHTML = this.#pinIconSVG();
+    const label = column.pinned ? labels.unpin : labels.pin;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+    button.setAttribute('aria-pressed', column.pinned ? 'true' : 'false');
+    if (column.pinned) {
+      button.classList.add('active', column.pinned === 'right' ? 'pin-right' : 'pin-left');
+    }
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const plan = this.#getPinInteractionPlan(column);
+      if (!plan || plan.type === 'none') {
+        return;
+      }
+      if (plan.type === 'immediate') {
+        this.#closePinPopover(true);
+        plan.handler();
+        return;
+      }
+      this.#togglePinPopover(column, button, plan.options);
+    });
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        button.click();
+      }
+    });
+    return button;
+  }
+
+  #getPinTranslations() {
+    const locale = (this.configManager.get().locale || 'fr').toLowerCase();
+    if (locale.startsWith('fr')) {
+      return {
+        pin: 'Épingler la colonne',
+        pinLeft: 'Épingler à gauche',
+        pinRight: 'Épingler à droite',
+        unpin: "Retirer l'épingle"
+      };
+    }
+    return {
+      pin: 'Pin column',
+      pinLeft: 'Pin to left',
+      pinRight: 'Pin to right',
+      unpin: 'Unpin column'
+    };
+  }
+
+  #getPinInteractionPlan(column) {
+    const allowed = this.#getAllowedPinDirections();
+    const allowedCount = Number(allowed.left) + Number(allowed.right);
+    if (allowedCount === 0) {
+      return { type: 'none' };
+    }
+    const labels = this.#getPinTranslations();
+    const direction = allowed.left ? 'left' : allowed.right ? 'right' : null;
+    if (!column.pinned &amp;&amp; allowedCount === 1 &amp;&amp; direction) {
+      return {
+        type: 'immediate',
+        handler: () => this.pinColumn(column.field, direction)
+      };
+    }
+    if (column.pinned &amp;&amp; allowedCount === 1) {
+      return {
+        type: 'immediate',
+        handler: () => this.unpinColumn(column.field)
+      };
+    }
+    const options = [];
+    if (!column.pinned) {
+      if (allowed.left) {
+        options.push({
+          label: labels.pinLeft,
+          action: () => this.pinColumn(column.field, 'left')
+        });
+      }
+      if (allowed.right) {
+        options.push({
+          label: labels.pinRight,
+          action: () => this.pinColumn(column.field, 'right')
+        });
+      }
+    } else {
+      if (column.pinned !== 'left' &amp;&amp; allowed.left) {
+        options.push({
+          label: labels.pinLeft,
+          action: () => this.pinColumn(column.field, 'left')
+        });
+      }
+      if (column.pinned !== 'right' &amp;&amp; allowed.right) {
+        options.push({
+          label: labels.pinRight,
+          action: () => this.pinColumn(column.field, 'right')
+        });
+      }
+      options.push({
+        label: labels.unpin,
+        action: () => this.unpinColumn(column.field)
+      });
+    }
+    if (!options.length) {
+      return {
+        type: 'immediate',
+        handler: () => this.unpinColumn(column.field)
+      };
+    }
+    return { type: 'menu', options };
+  }
+
+  #togglePinPopover(column, anchor, options = []) {
+    if (!options.length) return;
+    if (this.state.activePinField === column.field) {
+      this.#closePinPopover();
+      return;
+    }
+    this.#closePinPopover(true);
+    this.#closeFilterPopover(true);
+    const popover = document.createElement('div');
+    popover.className = 'pin-popover';
+    const buttons = [];
+    options.forEach((option) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = option.label;
+      button.tabIndex = 0;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.#closePinPopover(true);
+        option.action();
+      });
+      button.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          this.#closePinPopover();
+        }
+      });
+      popover.appendChild(button);
+      buttons.push(button);
+    });
+    popover.addEventListener('mousedown', (event) => event.stopPropagation());
+    popover.addEventListener('click', (event) => event.stopPropagation());
+    popover.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.#closePinPopover();
+      }
+    });
+    this.$.popovers.appendChild(popover);
+    this.state.activePinField = column.field;
+    this.state.activePinElement = popover;
+    this.state.activePinAnchor = anchor;
+    this.#repositionPinPopover();
+    requestAnimationFrame(() => buttons[0]?.focus());
+  }
+
+  #openColumnMenu(anchorCell, column) {
+    // Close other popovers
+    this.#closePinPopover(true);
+    this.#closeFilterPopover(true);
+    if (this.state.activeColumnMenu?.element) {
+      this.state.activeColumnMenu.element.remove();
+      this.state.activeColumnMenu = null;
+    }
+    const menu = document.createElement('div');
+    // Reuse pin-popover styles for consistency
+    menu.className = 'pin-popover';
+    const addBtn = (label, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handler();
+        this.#closeColumnMenu();
+      });
+      menu.appendChild(button);
+    };
+    addBtn('Auto-fit column width', () => this.#autoFitColumn(column.field));
+    addBtn('Hide column', () => this.#setColumnHidden(column.field, true));
+    menu.addEventListener('mousedown', (e) => e.stopPropagation());
+    menu.addEventListener('click', (e) => e.stopPropagation());
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.#closeColumnMenu();
+      }
+    });
+    this.$.popovers.appendChild(menu);
+    this.state.activeColumnMenu = { element: menu, anchor: anchorCell };
+    this.#repositionColumnMenu();
+  }
+
+  #closeColumnMenu() {
+    if (!this.state.activeColumnMenu?.element) return;
+    this.state.activeColumnMenu.element.remove();
+    this.state.activeColumnMenu = null;
+  }
+
+  #repositionColumnMenu() {
+    const menuState = this.state.activeColumnMenu;
+    if (!menuState?.element || !menuState.anchor) return;
+    const rootRect = this.$.root.getBoundingClientRect();
+    const anchorRect = menuState.anchor.getBoundingClientRect();
+    const left = Math.max(0, Math.min(
+      anchorRect.left - rootRect.left,
+      (this.$?.root?.clientWidth || rootRect.width) - menuState.element.offsetWidth
+    ));
+    const headerRect = this.$.header.getBoundingClientRect();
+    const top = headerRect.bottom - rootRect.top + 4;
+    menuState.element.style.left = `${left}px`;
+    menuState.element.style.top = `${top}px`;
+  }
+
+  #setColumnHidden(field, hidden = true) {
+    const columns = (this.configManager.getColumns() || []).map((col) => (
+      col.field === field ? { ...col, hidden: hidden === true } : col
+    ));
+    this.updateConfig({ columns });
+  }
+
+  #autoFitColumn(field) {
+    const columns = this.configManager.getColumns() || [];
+    const column = columns.find((c) => c.field === field);
+    if (!column) return;
+    const measureHost = document.createElement('div');
+    measureHost.style.position = 'absolute';
+    measureHost.style.visibility = 'hidden';
+    measureHost.style.left = '-10000px';
+    measureHost.style.top = '0';
+    measureHost.style.whiteSpace = 'nowrap';
+    measureHost.style.font = getComputedStyle(this.$.root).font;
+    this.shadowRoot.appendChild(measureHost);
+    const span = document.createElement('span');
+    measureHost.appendChild(span);
+    const sampleStrings = [];
+    // Header label
+    sampleStrings.push(String(column.headerName || column.field));
+    // Sample visible rows
+    const rows = this.#getDisplayRows().filter((r) => !r.__group &amp;&amp; !r.__detail);
+    for (let i = 0; i &lt; Math.min(rows.length, 50); i += 1) {
+      sampleStrings.push(String(rows[i]?.[field] ?? ''));
+    }
+    let max = 0;
+    sampleStrings.forEach((s) => {
+      span.textContent = s;
+      max = Math.max(max, span.offsetWidth);
+    });
+    measureHost.remove();
+    // Add padding and a small buffer
+    const padding = 16 + 16; // left/right paddings approximation
+    const width = Math.max(60, Math.min(600, Math.ceil(max + padding)));
+    const next = columns.map((c) => (c.field === field ? { ...c, width } : c));
+    this.updateConfig({ columns: next });
+  }
+
+  #closePinPopover(silent = false) {
+    if (!this.state.activePinElement) return;
+    this.state.activePinElement.remove();
+    const anchor = this.state.activePinAnchor;
+    this.state.activePinElement = null;
+    this.state.activePinAnchor = null;
+    const closedField = this.state.activePinField;
+    this.state.activePinField = null;
+    if (anchor &amp;&amp; !silent) {
+      anchor.focus();
+    }
+    if (!silent &amp;&amp; closedField) {
+      this.#emit('pin-menu-close', { field: closedField });
+    }
+  }
+
+  /**
+   * Opens/closes the Column Manager popup.
+   */
+  #toggleColumnsManager(anchor) {
+    if (this.state.activeColumnsManager?.element) {
+      this.#closeColumnsManager();
+      return;
+    }
+    this.#openColumnsManager(anchor);
+  }
+
+  #openColumnsManager(anchor) {
+    this.#closeColumnsManager(true);
+    const labels = this.configManager.get().labels || {};
+    const cmLabels = labels.columnManager || {};
+    const popup = document.createElement('div');
+    popup.className = 'column-manager';
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-label', cmLabels.title || 'Column manager');
+
+    const title = document.createElement('div');
+    title.className = 'cm-title';
+    title.textContent = cmLabels.title || 'Columns';
+    popup.appendChild(title);
+
+    // Scrollable area containing the sticky head and the list
+    const scroll = document.createElement('div');
+    scroll.className = 'cm-scroll';
+    popup.appendChild(scroll);
+
+    // Sticky head to label controls (visibility / pin)
+    const head = document.createElement('div');
+    head.className = 'cm-head';
+    const headDrag = document.createElement('span');
+    headDrag.className = 'cm-drag';
+    headDrag.textContent = '';
+    const headLabel = document.createElement('span');
+    headLabel.className = 'cm-label';
+    headLabel.textContent = '';
+    const headVisible = document.createElement('span');
+    headVisible.className = 'cm-head-visible';
+    headVisible.textContent = '👁';
+    headVisible.title = cmLabels.visible || 'Visible';
+    headVisible.setAttribute('aria-hidden', 'true');
+    const headPin = document.createElement('span');
+    headPin.className = 'cm-head-pin';
+    headPin.textContent = '📌';
+    headPin.title = cmLabels.pin || 'Pin';
+    headPin.setAttribute('aria-hidden', 'true');
+    head.append(headDrag, headLabel, headVisible, headPin);
+    scroll.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'cm-list';
+    scroll.appendChild(list);
+
+    const columns = this.configManager.getColumns() || [];
+    const order = this.state.columnOrder?.length ? this.state.columnOrder.slice() : columns.map((c) => c.field);
+    const byField = new Map(columns.map((c) => [c.field, c]));
+    const ordered = order.map((f) => byField.get(f)).filter(Boolean);
+    const seen = new Set(ordered.map((c) => c.field));
+    columns.forEach((c) => { if (!seen.has(c.field)) ordered.push(c); });
+
+    const makeRow = (col) => {
+      const row = document.createElement('div');
+      row.className = 'cm-row';
+      row.draggable = true;
+      row.dataset.field = col.field;
+      const drag = document.createElement('span');
+      drag.className = 'cm-drag';
+      drag.textContent = '⋮⋮';
+      const label = document.createElement('span');
+      label.className = 'cm-label';
+      label.textContent = col.headerName || col.field;
+      const visible = document.createElement('input');
+      visible.type = 'checkbox';
+      visible.className = 'cm-visible';
+      visible.checked = col.hidden !== true;
+      visible.title = cmLabels.visible || 'Visible';
+      const pin = document.createElement('select');
+      pin.className = 'cm-pin';
+      [
+        { value: 'none', label: cmLabels.pinNone || 'None' },
+        { value: 'left', label: cmLabels.pinLeft || 'Left' },
+        { value: 'right', label: cmLabels.pinRight || 'Right' }
+      ].forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if ((col.pinned || 'none') === opt.value) o.selected = true;
+        pin.appendChild(o);
+      });
+      row.append(drag, label, visible, pin);
+      return row;
+    };
+    ordered.forEach((c) => list.appendChild(makeRow(c)));
+
+    let dragSrc = null;
+    list.addEventListener('dragstart', (e) => {
+      const row = e.target.closest('.cm-row');
+      if (!row) return;
+      dragSrc = row;
+      row.classList.add('dragging');
+      e.dataTransfer?.setData('text/plain', row.dataset.field);
+    });
+    list.addEventListener('dragend', (e) => {
+      e.target.closest('.cm-row')?.classList.remove('dragging');
+      dragSrc = null;
+    });
+    list.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      const over = e.target.closest('.cm-row');
+      if (!over || !dragSrc || over === dragSrc) return;
+      const rect = over.getBoundingClientRect();
+      const insertBefore = (e.clientY - rect.top) &lt; rect.height / 2;
+      list.insertBefore(dragSrc, insertBefore ? over : over.nextSibling);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'cm-actions';
+    const applyBtn = document.createElement('button');
+    applyBtn.textContent = cmLabels.apply || 'Apply';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = cmLabels.close || 'Close';
+    actions.append(applyBtn, cancelBtn);
+    popup.appendChild(actions);
+
+    applyBtn.addEventListener('click', () => {
+      const rows = Array.from(list.querySelectorAll('.cm-row'));
+      const nextOrder = rows.map((r) => r.dataset.field).filter(Boolean);
+      const nextColumns = (this.configManager.getColumns() || []).map((col) => {
+        const row = rows.find((r) => r.dataset.field === col.field);
+        if (!row) return col;
+        const visible = row.querySelector('.cm-visible');
+        const pinSel = row.querySelector('.cm-pin');
+        const pinned = pinSel.value === 'none' ? undefined : pinSel.value;
+        return { ...col, hidden: !visible.checked, pinned };
+      });
+      const map = new Map(nextColumns.map((c) => [c.field, c]));
+      const reordered = nextOrder.map((f) => map.get(f)).filter(Boolean);
+      nextColumns.forEach((c) => { if (!nextOrder.includes(c.field)) reordered.push(c); });
+      this.updateColumns(reordered);
+      this.state.columnOrder = reordered.map((c) => c.field);
+      this.#emit('columns-model-change', { columns: this.getColumnsModel() });
+      this.#closeColumnsManager();
+      this.#renderHeader();
+      this.#applyPinnedOffsets();
+      this.#paintRows();
+    });
+    cancelBtn.addEventListener('click', () => this.#closeColumnsManager());
+
+    this.$.popovers.appendChild(popup);
+    this.state.activeColumnsManager = { element: popup, anchor };
+    this.#repositionColumnsManager();
+    requestAnimationFrame(() => popup.querySelector('.cm-visible')?.focus());
+  }
+
+  #repositionColumnsManager() {
+    const st = this.state.activeColumnsManager;
+    if (!st?.element || !this.$?.root) return;
+    const rootRect = this.$.root.getBoundingClientRect();
+    const headerRect = this.$.header.getBoundingClientRect();
+    const left = 0;
+    const top = headerRect.bottom - rootRect.top;
+    st.element.style.left = `${left}px`;
+    st.element.style.top = `${top}px`;
+    st.element.style.bottom = `0px`;
+    st.element.style.width = `300px`;
+  }
+
+  #closeColumnsManager() {
+    if (!this.state.activeColumnsManager?.element) return;
+    this.state.activeColumnsManager.element.remove();
+    this.state.activeColumnsManager = null;
+  }
+
+  #repositionPinPopover() {
+    if (!this.state.activePinElement || !this.state.activePinAnchor) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (!this.state.activePinElement || !this.state.activePinAnchor) return;
+      const rootRect = this.$.root.getBoundingClientRect();
+      const anchorRect = this.state.activePinAnchor.getBoundingClientRect();
+      const popover = this.state.activePinElement;
+      let left = anchorRect.left - rootRect.left;
+      const popWidth = popover.offsetWidth;
+      const availableWidth = this.$?.root?.clientWidth || rootRect.width;
+      const maxLeft = Math.max(0, availableWidth - popWidth);
+      left = Math.max(0, Math.min(left, maxLeft));
+      const headerRect = this.$.header.getBoundingClientRect();
+      const top = headerRect.bottom - rootRect.top + 4;
+      popover.style.left = `${left}px`;
+      popover.style.top = `${top}px`;
+    });
+  }
+
+  #render() {
+    this.$.empty.textContent = this.configManager.get().labels.noRows;
+    const autoResize = this.configManager.get().columnAutoResize !== false;
+    this.$.root.dataset.autoResize = autoResize ? 'true' : 'false';
+    this.$.root.dataset.grouping = this.#isGroupingEnabled() ? 'true' : 'false';
+    // Apply detail density on root for styling
+    const detailDensity = this.configManager.get().detail?.density || 'normal';
+    this.$.root.dataset.detailDensity = detailDensity;
+    this.#renderToolbar();
+    this.#renderGroupPanel();
+    this.#renderHeader();
+    if (this.$?.header) {
+      const headerHeight = this.$.header.offsetHeight;
+      if (headerHeight) {
+        this.$.root.style.setProperty('--core-grid-header-height', `${headerHeight}px`);
+      }
+    }
+    this.#applyPinnedOffsets();
+    this.#renderPagination();
+    this.#renderFooter();
+    this.#renderInfiniteLoading();
+    this.#renderFrozenRows();
+    this.#updateVirtualRange();
+    this.#paintRows();
+    this.#syncVerticalScrollbarGap();
+    this.#renderDiagnostics();
+  }
+
+  #renderToolbar() {
+    const { rowsInfo } = this.$;
+    const config = this.configManager.get();
+    const toolbarConfig = config.toolbar || {};
+    const toolbarVisible = toolbarConfig.visible;
+    this.$.toolbar.style.display = toolbarVisible ? 'flex' : 'none';
+    if (!toolbarVisible) {
+      rowsInfo.textContent = '';
+      this.#closeExportMenu();
+      return;
+    }
+    rowsInfo.textContent = '';
+  }
+
+  #renderGroupPanel() {
+    const panel = this.$?.groupPanel;
+    const dropzone = this.$?.groupPanelDropzone;
+    const filterInput = this.$?.groupPanelFilter;
+    if (!panel || !dropzone) return;
+    const grouping = this.configManager.get().grouping || {};
+    const labels = this.configManager.get().labels?.grouping || {};
+    const placeholder = labels.panelPlaceholder || 'Glissez une colonne ici pour grouper';
+    const filterPlaceholder = labels.filterPlaceholder || 'Filtrer les groupes…';
+    const removeChipLabel = labels.removeChip || 'Retirer';
+    const columns = this.#getGroupingOrder();
+    const canGroup = grouping.groupable !== false;
+    const canFilter = grouping.filterable !== false;
+    // If grouping is disabled, hide the panel entirely
+    if (!this.#isGroupingEnabled()) {
+      panel.hidden = true;
+      panel.style.display = 'none';
+      return;
+    }
+    // If grouping is active but both filter and DnD are disabled, hide completely
+    if (!canFilter &amp;&amp; !canGroup) {
+      panel.hidden = true;
+      panel.style.display = 'none';
+      return;
+    }
+    panel.hidden = (!canGroup &amp;&amp; !columns.length &amp;&amp; !canFilter);
+    panel.style.display = panel.hidden ? 'none' : '';
+    dropzone.innerHTML = '';
+    dropzone.classList.toggle('has-groups', Boolean(columns.length));
+    // Hide the dropzone entirely if DnD/panel is disabled
+    if (!canGroup) {
+      dropzone.hidden = true;
+      dropzone.style.display = 'none';
+      dropzone.style.border = 'none';
+      dropzone.style.padding = '0';
+      dropzone.style.minHeight = '0';
+      dropzone.style.margin = '0';
+    } else {
+      dropzone.hidden = false;
+      dropzone.style.display = '';
+      dropzone.style.border = '';
+      dropzone.style.padding = '';
+      dropzone.style.minHeight = '';
+      dropzone.style.margin = '';
+    }
+    if (filterInput) {
+      filterInput.placeholder = filterPlaceholder;
+      filterInput.value = grouping.filterText || '';
+      filterInput.disabled = !this.#isGroupingEnabled() || grouping.filterable === false;
+      filterInput.hidden = grouping.filterable === false;
+    }
+    // Si on ne peut pas grouper, on n'affiche ni placeholder ni chips
+    if (!canGroup) {
+      return;
+    }
+    if (!columns.length) {
+      const placeholderEl = document.createElement('span');
+      placeholderEl.className = 'group-panel-placeholder';
+      placeholderEl.textContent = placeholder;
+      dropzone.appendChild(placeholderEl);
+      return;
+    }
+    const allColumns = this.configManager.getColumns();
+    columns.forEach((field, index) => {
+      const column = allColumns.find((col) => col.field === field);
+      const chip = document.createElement('div');
+      chip.className = 'group-panel-chip';
+      chip.dataset.field = field;
+      chip.draggable = true;
+      const label = document.createElement('span');
+      label.className = 'chip-label';
+      label.textContent = `${index + 1}. ${column?.headerName || field}`;
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'chip-remove';
+      removeBtn.setAttribute('aria-label', `${removeChipLabel} ${column?.headerName || field}`);
+      removeBtn.textContent = '×';
+      removeBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.removeGroupingColumn(field);
+      });
+      chip.addEventListener('dragstart', (event) => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', field);
+        event.dataTransfer.setData('core-grid-origin', 'group-chip');
+        chip.classList.add('dragging');
+      });
+      chip.addEventListener('dragend', () => {
+        chip.classList.remove('dragging');
+      });
+      chip.addEventListener('dragover', (event) => event.preventDefault());
+      chip.addEventListener('drop', (event) => {
+        event.preventDefault();
+        this.#handleGroupPanelDrop(event);
+      });
+      chip.append(label, removeBtn);
+      dropzone.appendChild(chip);
+    });
+  }
+
+  #renderHeader() {
+    this.#syncGroupingState();
+    const { ordered, right } = this.#getColumnsByPin();
+    const autoLayout = this.#computeAutoColumnLayout(ordered);
+    this.state.columnWidths = autoLayout?.widths || null;
+    this.#applyAutoLayoutWidth(autoLayout?.totalWidth || 0);
+    this.$.headerCenter.innerHTML = '';
+    this.$.headerLeft.innerHTML = '';
+    this.$.headerRight.innerHTML = '';
+    this.#closeFilterPopover(true);
+    this.#closePinPopover(true);
+    this.state.columnOrder = ordered.map((column) => column.field);
+    this.state.pinBoundaries = {
+      right: right[0]?.field || null
+    };
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const detailCaretColumn = this.#shouldRenderDetailCaretColumn();
+    // a11y: expose column count
+    const visibleColCount = ordered.length + (selectionEnabled ? 1 : 0) + (detailCaretColumn ? 1 : 0);
+    if (this.$?.rows) {
+      this.$.rows.setAttribute('aria-colcount', String(visibleColCount));
+    }
+    // Render selection checkbox column first (if enabled), then caret column
+    if (selectionEnabled) {
+      const selectionHeaderCell = this.#renderSelectionHeaderCell();
+      selectionHeaderCell.setAttribute('role', 'columnheader');
+      selectionHeaderCell.setAttribute('aria-colindex', '1');
+      this.$.headerLeft.appendChild(selectionHeaderCell);
+    }
+    if (detailCaretColumn) {
+      const caretHeaderCell = this.#renderDetailCaretHeaderCell();
+      const colIdx = selectionEnabled ? 2 : 1;
+      caretHeaderCell.setAttribute('role', 'columnheader');
+      caretHeaderCell.setAttribute('aria-colindex', String(colIdx));
+      this.$.headerLeft.appendChild(caretHeaderCell);
+    }
+    const currentSort = this.dataController.sortModel || [];
+    const groupingOrder = this.#isGroupingEnabled() ? new Set(this.#getGroupingOrder()) : null;
+    const orderedFields = ordered.map((column) => column.field);
+    if (
+      !this.state.columnOrder.length ||
+      this.state.columnOrder.length !== orderedFields.length ||
+      orderedFields.some((field) => !this.state.columnOrder.includes(field))
+    ) {
+      this.state.columnOrder = orderedFields.slice();
+    }
+    ordered.forEach((column, index) => {
+      const cell = document.createElement('div');
+      cell.className = 'grid-header-cell';
+      cell.setAttribute('role', 'columnheader');
+      const baseIndex = (selectionEnabled ? 1 : 0) + (detailCaretColumn ? 1 : 0);
+      cell.setAttribute('aria-colindex', String(baseIndex + index + 1));
+      const isGroupedColumn = groupingOrder?.has(column.field);
+      const canDrag = column.enableColumnDrag !== false &amp;&amp; (!this.#isGroupingEnabled() || !isGroupedColumn);
+      cell.draggable = canDrag;
+      cell.dataset.field = column.field;
+      cell.dataset.pinned = column.pinned || '';
+      if (column.pinned === 'left') {
+        cell.classList.add('pinned-left');
+      } else if (column.pinned === 'right') {
+        cell.classList.add('pinned-right');
+        if (column.field === this.state.pinBoundaries.right) {
+          cell.classList.add('pin-right-boundary');
+        }
+      }
+      this.#applyColumnSizing(cell, column, { isHeader: true });
+
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = column.headerName || column.field;
+
+      const sortIndicator = document.createElement('span');
+      sortIndicator.className = 'sort-indicator';
+      const sortEntry = currentSort.find((item) => item.field === column.field);
+      sortIndicator.textContent = sortEntry ? (sortEntry.direction === 'asc' ? '▲' : '▼') : '';
+
+      cell.append(label, sortIndicator);
+
+      const affordances = document.createElement('span');
+      affordances.className = 'column-affordances';
+
+      if (this.#isColumnFilterable(column)) {
+        const filterButton = this.#createFilterButton(column, cell);
+        affordances.appendChild(filterButton);
+      }
+
+      const pinButton = this.#createPinButton(column);
+      if (pinButton) {
+        affordances.appendChild(pinButton);
+      }
+
+      if (affordances.childElementCount > 0) {
+        cell.appendChild(affordances);
+      }
+
+      const resizeHandle = document.createElement('span');
+      resizeHandle.className = 'resize-handle';
+      resizeHandle.dataset.index = index;
+      cell.appendChild(resizeHandle);
+
+      cell.addEventListener('click', (event) => {
+        if (
+          event.target.closest('.filter-button') ||
+          event.target.closest('.pin-button') ||
+          event.target.closest('.filter-popover') ||
+          event.target.closest('.resize-handle')
+        ) {
+          return;
+        }
+        this.#handleSort(column);
+      });
+      if (cell.draggable) {
+        this.#bindColumnDrag(cell);
+        cell.classList.remove('drag-disabled');
+      } else {
+        cell.classList.add('drag-disabled');
+      }
+      this.#bindResizeHandle(cell, column);
+      if (column.pinned === 'left') {
+        this.$.headerLeft.appendChild(cell);
+      } else if (column.pinned === 'right') {
+        this.$.headerRight.appendChild(cell);
+      } else {
+        this.$.headerCenter.appendChild(cell);
+      }
+    });
+  }
+
+  #renderSelectionHeaderCell() {
+    const cell = document.createElement('div');
+    cell.className = 'grid-header-cell selection-column pinned-left';
+    cell.dataset.field = SELECTION_FIELD;
+    cell.dataset.pinned = 'left';
+    cell.draggable = false;
+    // When grouping is enabled, do not show a "select all" checkbox in the header
+    if (!this.#isGroupingEnabled()) {
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'selection-checkbox';
+      const rows = this.dataController.getRows();
+      const totalSelectable = rows.length;
+      const selectedCount = this.selectionController.getSelection().length;
+      checkbox.checked = totalSelectable > 0 &amp;&amp; selectedCount === totalSelectable;
+      checkbox.indeterminate = selectedCount > 0 &amp;&amp; selectedCount &lt; totalSelectable;
+      // The header checkbox now opens a selection actions menu (all / page)
+      checkbox.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.#toggleSelectionMenu(cell);
+      });
+      cell.appendChild(checkbox);
+    }
+    const width = this.#getSelectionColumnWidth();
+    cell.style.flex = '0 0 auto';
+    cell.style.width = `${width}px`;
+    cell.style.minWidth = `${width}px`;
+    cell.style.maxWidth = `${width}px`;
+    cell.style.flexBasis = `${width}px`;
+    return cell;
+  }
+
+  #shouldRenderDetailCaretColumn() {
+    const detail = this.configManager.get().detail || {};
+    return detail.enabled &amp;&amp; detail.showCaret &amp;&amp; detail.caretColumn === true;
+  }
+
+  #renderDetailCaretHeaderCell() {
+    const cell = document.createElement('div');
+    cell.className = 'grid-header-cell detail-column pinned-left';
+    cell.dataset.field = '__core_detail_caret__';
+    cell.dataset.pinned = 'left';
+    cell.draggable = false;
+    const width = 28;
+    cell.style.flex = '0 0 auto';
+    cell.style.width = `${width}px`;
+    cell.style.minWidth = `${width}px`;
+    cell.style.maxWidth = `${width}px`;
+    cell.style.flexBasis = `${width}px`;
+    return cell;
+  }
+ 
+  #toggleSelectionMenu(anchor) {
+    if (this.state.activeSelectionMenu?.element) {
+      this.#closeSelectionMenu();
+      return;
+    }
+    const menu = document.createElement('div');
+    // Reuse the pin popover style
+    menu.className = 'pin-popover';
+    const addBtn = (label, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handler();
+        this.#closeSelectionMenu();
+      });
+      menu.appendChild(button);
+    };
+    const labels = this.configManager.get().labels || {};
+    const selectionMenu = labels.selectionMenu || {};
+    const pageRows = this.#getDisplayRows().filter((row) => !row.__group &amp;&amp; !row.__detail);
+    const allRows = this.dataController.getAllRows();
+    addBtn(selectionMenu.selectAll || 'Select all rows', () => this.selectionController.selectAll(allRows));
+    addBtn(selectionMenu.unselectAll || 'Unselect all rows', () => this.selectionController.clear());
+    addBtn(selectionMenu.selectPage || 'Select current page', () => this.selectionController.setRowsSelected(pageRows, true));
+    addBtn(selectionMenu.unselectPage || 'Unselect current page', () => this.selectionController.setRowsSelected(pageRows, false));
+    menu.addEventListener('mousedown', (e) => e.stopPropagation());
+    menu.addEventListener('click', (e) => e.stopPropagation());
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.#closeSelectionMenu();
+      }
+    });
+    this.$.popovers.appendChild(menu);
+    this.state.activeSelectionMenu = { element: menu, anchor };
+    this.#repositionSelectionMenu();
+  }
+
+  #repositionSelectionMenu() {
+    const menuState = this.state.activeSelectionMenu;
+    if (!menuState?.element || !menuState.anchor) return;
+    const rootRect = this.$.root.getBoundingClientRect();
+    const anchorRect = menuState.anchor.getBoundingClientRect();
+    const left = Math.max(0, Math.min(
+      anchorRect.left - rootRect.left,
+      (this.$?.root?.clientWidth || rootRect.width) - menuState.element.offsetWidth
+    ));
+    const headerRect = this.$.header.getBoundingClientRect();
+    const top = headerRect.bottom - rootRect.top + 4;
+    menuState.element.style.left = `${left}px`;
+    menuState.element.style.top = `${top}px`;
+  }
+
+  #closeSelectionMenu() {
+    if (!this.state.activeSelectionMenu?.element) return;
+    this.state.activeSelectionMenu.element.remove();
+    this.state.activeSelectionMenu = null;
+  }
+
+  #renderPagination() {
+    const config = this.configManager.get();
+    const { labels } = config;
+    if (this.#isGroupingEnabled()) {
+      this.$.pagination.style.display = 'none';
+      this.$.pagination.innerHTML = '';
+      return;
+    }
+    const stats = this.paginationController.getStats();
+    if (stats.enabled === false) {
+      this.$.pagination.style.display = 'none';
+      this.$.pagination.innerHTML = '';
+      return;
+    }
+    this.$.pagination.style.display = 'flex';
+    const { page, pageSize, maxPage } = stats;
+    const prevDisabled = page &lt;= 1;
+    const nextDisabled = page >= maxPage;
+    const prevButton = prevDisabled ? '' : `&lt;button data-page="prev">&amp;lt;&lt;/button>`;
+    const nextButton = nextDisabled ? '' : `&lt;button data-page="next">&amp;gt;&lt;/button>`;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'grid-pagination';
+    wrapper.innerHTML = `
+      &lt;div>
+        ${prevButton}
+        &lt;span>${labels.page} ${page} ${labels.of || ''} ${maxPage}&lt;/span>
+        ${nextButton}
+      &lt;/div>
+      &lt;div>
+        ${labels.rowsPerPage}
+        &lt;select data-page-size>
+          ${[25, 50, 100, 250].map((size) => `&lt;option value="${size}" ${pageSize === size ? 'selected' : ''}>${size}&lt;/option>`).join('')}
+        &lt;/select>
+      &lt;/div>
+    `;
+    wrapper.addEventListener('click', (event) => {
+      const pageSwap = event.target.dataset.page;
+      if (!pageSwap) return;
+      const nextPage = pageSwap === 'prev' ? page - 1 : page + 1;
+      this.paginationController.setPage(nextPage);
+      this.#resetScrollPosition();
+      this.#render();
+    });
+    wrapper.querySelector('[data-page-size]').addEventListener('change', (event) => {
+      this.paginationController.setPageSize(Number(event.target.value));
+      this.#resetScrollPosition();
+      this.#render();
+    });
+    this.$.pagination.replaceWith(wrapper);
+    this.$.pagination = wrapper;
+  }
+
+  /**
+   * Returns data rows eligible for selection (excludes group/detail rows).
+   * @returns {Array&lt;object>}
+   * @private
+   */
+  #getSelectableRows() {
+    return this.#getDisplayRows().filter((row) => !row.__group &amp;&amp; !row.__detail);
+  }
+
+  /**
+   * Returns the index of a row within the selectable row list.
+   * @param {object} row
+   * @returns {number}
+   * @private
+   */
+  #getRowSelectionIndex(row) {
+    const key = this.selectionController.getKey(row);
+    return this.#getSelectableRows().findIndex((item) => this.selectionController.getKey(item) === key);
+  }
+
+  /**
+   * Handles row click selection, including Shift range and Ctrl/Cmd toggle.
+   * @param {object} row
+   * @param {MouseEvent} event
+   * @private
+   */
+  #handleRowSelectionClick(row, event) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') {
+      this.selectionController.selectRow(row);
+      return;
+    }
+    const rows = this.#getSelectableRows();
+    const currentIndex = this.#getRowSelectionIndex(row);
+    if (currentIndex &lt; 0) return;
+    if (event.shiftKey &amp;&amp; this.state.selectionAnchorIndex != null) {
+      this.selectionController.selectRange(rows, this.state.selectionAnchorIndex, currentIndex, true);
+      return;
+    }
+    if (event.metaKey || event.ctrlKey) {
+      this.selectionController.selectRow(row, { additive: true });
+    } else {
+      this.selectionController.selectRow(row, { additive: false });
+    }
+    this.state.selectionAnchorIndex = currentIndex;
+  }
+
+  /**
+   * Handles checkbox selection changes, including Shift range selection.
+   * @param {object} row
+   * @param {HTMLInputElement} checkbox
+   * @param {Event} event
+   * @private
+   */
+  #handleSelectionCheckboxChange(row, checkbox, event) {
+    const rows = this.#getSelectableRows();
+    const currentIndex = this.#getRowSelectionIndex(row);
+    if (
+      event.shiftKey &amp;&amp;
+      this.state.selectionAnchorIndex != null &amp;&amp;
+      currentIndex >= 0 &amp;&amp;
+      this.configManager.get().selection?.mode === 'multi'
+    ) {
+      this.selectionController.selectRange(
+        rows,
+        this.state.selectionAnchorIndex,
+        currentIndex,
+        checkbox.checked
+      );
+      return;
+    }
+    this.selectionController.setRowSelected(row, checkbox.checked);
+    if (currentIndex >= 0) {
+      this.state.selectionAnchorIndex = currentIndex;
+    }
+  }
+
+  /**
+   * Returns rows used to compute footer summary values.
+   * @returns {Array&lt;object>}
+   * @private
+   */
+  #getSummaryRows() {
+    const summary = this.configManager.get().summary || {};
+    const scope = summary.scope || 'filtered';
+    const toDataRows = (rows) => rows.filter((row) => !row.__group &amp;&amp; !row.__detail);
+    if (scope === 'page') {
+      return toDataRows(this.#getDisplayRows());
+    }
+    if (scope === 'selection') {
+      return toDataRows(this.#getSelectableRows()).filter((row) => this.selectionController.isSelected(row));
+    }
+    return toDataRows(this.dataController.getRows());
+  }
+
+  /**
+   * Renders the optional summary footer row.
+   * @private
+   */
+  #renderFooter() {
+    const footer = this.$.footer;
+    if (!footer) return;
+    const summaryConfig = this.configManager.get().summary || {};
+    if (!summaryConfig.enabled || this.#isGroupingEnabled()) {
+      footer.hidden = true;
+      footer.innerHTML = '';
+      return;
+    }
+    const ordered = this.#getOrderedColumns();
+    const hasSummaryColumn = ordered.some((column) => column.summary || column.summaryRenderer);
+    if (!hasSummaryColumn) {
+      footer.hidden = true;
+      footer.innerHTML = '';
+      return;
+    }
+    footer.hidden = false;
+    footer.innerHTML = `
+      &lt;div class="grid-footer-left">&lt;/div>
+      &lt;div class="grid-footer-scroll">&lt;div class="grid-footer-center">&lt;/div>&lt;/div>
+      &lt;div class="grid-footer-right">&lt;/div>
+    `;
+    const left = footer.querySelector('.grid-footer-left');
+    const center = footer.querySelector('.grid-footer-center');
+    const right = footer.querySelector('.grid-footer-right');
+    const rows = this.#getSummaryRows();
+    const labels = this.configManager.get().labels || {};
+    const summaryLabel = labels.summary?.total || 'Total';
+    const appendCell = (container, column, content, extraClass = '') => {
+      const cell = document.createElement('div');
+      cell.className = `grid-footer-cell ${extraClass}`.trim();
+      if (column) {
+        cell.dataset.field = column.field;
+        this.#decoratePinnedCell(cell, column, this.state.pinBoundaries?.right);
+        this.#applyColumnSizing(cell, column);
+      }
+      cell.textContent = content ?? '';
+      container.appendChild(cell);
+    };
+    if (this.#shouldRenderSelectionColumn()) {
+      const cell = document.createElement('div');
+      cell.className = 'grid-footer-cell selection-column pinned-left';
+      cell.dataset.field = SELECTION_FIELD;
+      cell.textContent = summaryConfig.showLabel === false ? '' : summaryLabel;
+      const width = this.#getSelectionColumnWidth();
+      cell.style.flex = '0 0 auto';
+      cell.style.width = `${width}px`;
+      cell.style.minWidth = `${width}px`;
+      cell.style.maxWidth = `${width}px`;
+      left.appendChild(cell);
+    }
+    if (this.#shouldRenderDetailCaretColumn()) {
+      const cell = document.createElement('div');
+      cell.className = 'grid-footer-cell detail-column pinned-left';
+      cell.style.flex = '0 0 auto';
+      cell.style.width = '28px';
+      left.appendChild(cell);
+    }
+    ordered.forEach((column) => {
+      const rawValue = resolveSummaryValue(column, rows, {
+        summaryRenderer: summaryConfig.summaryRenderer
+      });
+      const formatted = rawValue == null
+        ? ''
+        : (typeof column.formatter === 'function'
+          ? column.formatter({ value: rawValue, row: null, column, rowIndex: null })
+          : rawValue);
+      const target = column.pinned === 'left'
+        ? left
+        : column.pinned === 'right'
+          ? right
+          : center;
+      appendCell(target, column, formatted ?? '');
+    });
+    if (this.$?.headerScroll &amp;&amp; footer.querySelector('.grid-footer-scroll')) {
+      footer.querySelector('.grid-footer-scroll').scrollLeft = this.$.headerScroll.scrollLeft;
+    }
+  }
+
+  /** Updates the infinite-scroll loading indicator. @private */
+  #renderInfiniteLoading() {
+    const el = this.$.infiniteLoading;
+    if (!el) return;
+    const infinite = this.configManager.get().infiniteScroll || {};
+    const labels = this.configManager.get().labels || {};
+    const visible = infinite.enabled &amp;&amp; infinite.loading;
+    el.hidden = !visible;
+    el.textContent = visible ? (labels.loading || 'Loading...') : '';
+  }
+
+  /**
+   * Emits `data-request` when the scroll position nears the bottom (infinite scroll).
+   * @private
+   */
+  #maybeRequestMoreData() {
+    const infinite = this.configManager.get().infiniteScroll || {};
+    if (!infinite.enabled || infinite.loading || infinite.hasMore === false) return;
+    if (this.state.infiniteScrollPending) return;
+    if (this.configManager.get().pagination?.enabled !== false) return;
+    if (this.#isGroupingEnabled()) return;
+    const viewport = this.$?.scroll;
+    if (!viewport) return;
+    const threshold = Number.isFinite(infinite.threshold) ? infinite.threshold : 200;
+    const remaining = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    if (remaining > threshold) return;
+    this.state.infiniteScrollPending = true;
+    this.#emit('data-request', {
+      startIndex: this.dataController.getAllRows().length,
+      count: infinite.blockSize ?? 50,
+      scrollTop: viewport.scrollTop
+    });
+  }
+
+  /** @private */
+  #bindKeyboard() {
+    this.addEventListener('keydown', (event) => this.#handleGridKeydown(event));
+  }
+
+  /**
+   * Handles grid-level keyboard shortcuts (clipboard, undo/redo).
+   * @param {KeyboardEvent} event
+   * @private
+   */
+  #handleGridKeydown(event) {
+    const clipboardEnabled = this.configManager.get().clipboard?.enabled !== false;
+    const undoEnabled = this.configManager.get().edit?.undo !== false;
+    const key = event.key.toLowerCase();
+    const mod = event.metaKey || event.ctrlKey;
+    if (clipboardEnabled &amp;&amp; mod &amp;&amp; key === 'c') {
+      event.preventDefault();
+      this.#copySelectionToClipboard();
+      return;
+    }
+    if (clipboardEnabled &amp;&amp; mod &amp;&amp; key === 'v') {
+      event.preventDefault();
+      this.#pasteClipboardIntoGrid();
+      return;
+    }
+    if (undoEnabled &amp;&amp; mod &amp;&amp; key === 'z' &amp;&amp; !event.shiftKey) {
+      event.preventDefault();
+      this.undoEdit();
+      return;
+    }
+    if (undoEnabled &amp;&amp; mod &amp;&amp; (key === 'y' || (key === 'z' &amp;&amp; event.shiftKey))) {
+      event.preventDefault();
+      this.redoEdit();
+    }
+  }
+
+  /** Copies selected rows (or active cell) to the clipboard as TSV. @private */
+  async #copySelectionToClipboard() {
+    const columns = this.#getOrderedColumns();
+    const selectedKeys = new Set(this.getSelectedKeys());
+    let rows = this.#getSelectableRows();
+    if (selectedKeys.size) {
+      rows = rows.filter((row) => selectedKeys.has(this.selectionController.getKey(row)));
+    } else if (this.state.activeCell) {
+      const row = this.dataController.getRow(this.state.activeCell.rowIndex);
+      rows = row ? [row] : [];
+    }
+    if (!rows.length) return;
+    const text = rowsToTsv(rows, columns);
+    try {
+      await navigator.clipboard.writeText(text);
+      this.#emit('clipboard-copy', { text, rows });
+    } catch (error) {
+      this.#emit('clipboard-error', { type: 'copy', error: String(error) });
+    }
+  }
+
+  /** Pastes clipboard TSV starting at the active cell. @private */
+  async #pasteClipboardIntoGrid() {
+    const active = this.state.activeCell;
+    if (!active) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      const matrix = parseClipboardTsv(text);
+      if (!matrix.length) return;
+      const columns = this.#getOrderedColumns().filter((column) => !isFeatureColumn(column));
+      const startCol = columns.findIndex((column) => column.field === active.field);
+      if (startCol &lt; 0) return;
+      matrix.forEach((values, rowOffset) => {
+        values.forEach((value, colOffset) => {
+          const column = columns[startCol + colOffset];
+          if (!column || !this.#isCellEditable(column)) return;
+          const rowIndex = active.rowIndex + rowOffset;
+          const row = this.dataController.getRow(rowIndex);
+          if (!row) return;
+          const oldValue = row[column.field];
+          if (oldValue === value) return;
+          if (this.configManager.get().edit?.undo !== false &amp;&amp; !this.#isEditControlled(column)) {
+            this.editHistory.push({ rowIndex, field: column.field, oldValue, newValue: value });
+          }
+          this.dataController.updateCell(rowIndex, column.field, value);
+          this.#emit('cell-edited', { rowIndex, field: column.field, value, paste: true });
+        });
+      });
+      this.#paintRows();
+      this.#renderFooter();
+      this.#emit('clipboard-paste', { matrix, start: active });
+    } catch (error) {
+      this.#emit('clipboard-error', { type: 'paste', error: String(error) });
+    }
+  }
+
+  /**
+   * @param {number} rowIndex
+   * @returns {number}
+   * @private
+   */
+  #getRowNumberDisplay(rowIndex) {
+    const rowNumbers = this.configManager.get().featureColumns?.rowNumbers || {};
+    const startAt = rowNumbers.startAt ?? 1;
+    const pagination = this.configManager.get().pagination || {};
+    if (pagination.enabled !== false &amp;&amp; this.paginationController.mode === 'managed') {
+      const page = Math.max(1, pagination.page || 1);
+      const pageSize = pagination.pageSize || 50;
+      return (page - 1) * pageSize + rowIndex + startAt;
+    }
+    return rowIndex + startAt;
+  }
+
+  /**
+   * @param {object} row
+   * @param {number} rowIndex
+   * @param {object} column
+   * @returns {string|Node|null}
+   * @private
+   */
+  #renderFeatureCellContent(row, rowIndex, column) {
+    if (column.feature === 'rowNumber') {
+      return String(this.#getRowNumberDisplay(rowIndex));
+    }
+    if (typeof column.featureRenderer === 'function') {
+      return column.featureRenderer({ row, rowIndex, column, grid: this });
+    }
+    return '';
+  }
+
+  /**
+   * @param {number} rowIndex
+   * @param {string} field
+   * @private
+   */
+  #setActiveCell(rowIndex, field) {
+    this.state.activeCell = { rowIndex, field };
+  }
+
+  /**
+   * Renders sticky top frozen rows outside the virtualized viewport.
+   * @private
+   */
+  #renderFrozenRows() {
+    const container = this.$.frozenTop;
+    if (!container) return;
+    const frozen = this.configManager.get().frozenRows || {};
+    const topCount = Math.max(0, Number(frozen.top) || 0);
+    if (!topCount || this.#isGroupingEnabled()) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    const baseRows = this.#getSelectableRows();
+    if (!baseRows.length) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    container.hidden = false;
+    container.innerHTML = '';
+    const fragment = document.createDocumentFragment();
+    baseRows.slice(0, Math.min(topCount, baseRows.length)).forEach((row, index) => {
+      const rowEl = this.#renderDataRow(row, index);
+      rowEl.classList.add('frozen-row');
+      fragment.appendChild(rowEl);
+    });
+    container.appendChild(fragment);
+  }
+
+  /** @private */
+  #bindRubberBand() {
+    const viewport = this.$?.scroll;
+    if (!viewport) return;
+    const band = this.$.rubberBand;
+    const onMouseDown = (event) => {
+      const selection = this.configManager.get().selection || {};
+      if (selection.mode !== 'multi' || selection.rubberBand === false) return;
+      if (event.button !== 0) return;
+      if (event.target.closest('input,button,select,textarea,.resize-handle,.filter-button,.pin-button,.fill-handle')) return;
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const startX = event.clientX - rect.left + viewport.scrollLeft;
+      const startY = event.clientY - rect.top + viewport.scrollTop;
+      this.state.rubberBand = { startX, startY, endX: startX, endY: startY };
+      band.hidden = false;
+      this.#updateRubberBandElement();
+      const onMove = (moveEvent) => {
+        this.state.rubberBand.endX = moveEvent.clientX - rect.left + viewport.scrollLeft;
+        this.state.rubberBand.endY = moveEvent.clientY - rect.top + viewport.scrollTop;
+        this.#updateRubberBandElement();
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        this.#finalizeRubberBandSelection();
+        band.hidden = true;
+        this.state.rubberBand = null;
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    };
+    viewport.addEventListener('mousedown', onMouseDown);
+  }
+
+  /** @private */
+  #updateRubberBandElement() {
+    const band = this.$.rubberBand;
+    const state = this.state.rubberBand;
+    if (!band || !state) return;
+    const left = Math.min(state.startX, state.endX);
+    const top = Math.min(state.startY, state.endY);
+    const width = Math.abs(state.endX - state.startX);
+    const height = Math.abs(state.endY - state.startY);
+    band.style.left = `${left}px`;
+    band.style.top = `${top}px`;
+    band.style.width = `${width}px`;
+    band.style.height = `${height}px`;
+  }
+
+  /** @private */
+  #finalizeRubberBandSelection() {
+    const state = this.state.rubberBand;
+    const viewport = this.$?.scroll;
+    if (!state || !viewport) return;
+    const bandRect = {
+      left: Math.min(state.startX, state.endX),
+      top: Math.min(state.startY, state.endY),
+      right: Math.max(state.startX, state.endX),
+      bottom: Math.max(state.startY, state.endY)
+    };
+    if (Math.abs(bandRect.right - bandRect.left) &lt; 4 &amp;&amp; Math.abs(bandRect.bottom - bandRect.top) &lt; 4) {
+      return;
+    }
+    const rows = this.#getSelectableRows();
+    const rowHeight = this.configManager.get().rowHeight || 36;
+    const startIndex = Math.max(0, Math.floor(bandRect.top / rowHeight));
+    const endIndex = Math.min(rows.length - 1, Math.ceil(bandRect.bottom / rowHeight) - 1);
+    if (endIndex >= startIndex) {
+      this.selectionController.selectRange(rows, startIndex, endIndex, true);
+      this.state.selectionAnchorIndex = startIndex;
+    }
+  }
+
+  /**
+   * @param {HTMLElement} cell
+   * @param {number} rowIndex
+   * @param {string} field
+   * @private
+   */
+  #attachFillHandle(cell, rowIndex, field) {
+    const edit = this.configManager.get().edit || {};
+    const column = this.#getOrderedColumns().find((col) => col.field === field);
+    if (edit.fillHandle !== true || !column || !this.#isCellEditable(column)) return;
+    const handle = document.createElement('span');
+    handle.className = 'fill-handle';
+    handle.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const sourceRow = this.dataController.getRow(rowIndex);
+      const sourceValue = sourceRow?.[field];
+      const onMove = (moveEvent) => {
+        const rowEl = moveEvent.target.closest?.('.grid-row');
+        if (!rowEl) return;
+        const targetIndex = Number(rowEl.getAttribute('aria-rowindex') || '0') - 1;
+        this.state.fillDrag = { rowIndex, field, targetIndex, sourceValue };
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        const drag = this.state.fillDrag;
+        this.state.fillDrag = null;
+        if (!drag || drag.targetIndex &lt;= drag.rowIndex) return;
+        for (let index = drag.rowIndex + 1; index &lt;= drag.targetIndex; index += 1) {
+          const column = (this.configManager.getColumns() || []).find((col) => col.field === field) || { field };
+          if (!this.#isCellEditable(column)) continue;
+          const row = this.dataController.getRow(index);
+          if (!row) continue;
+          const oldValue = row[field];
+          if (oldValue === drag.sourceValue) continue;
+          if (this.configManager.get().edit?.undo !== false &amp;&amp; !this.#isEditControlled(column)) {
+            this.editHistory.push({ rowIndex: index, field, oldValue, newValue: drag.sourceValue });
+          }
+          this.dataController.updateCell(index, field, drag.sourceValue);
+          this.#emit('cell-edited', { rowIndex: index, field, value: drag.sourceValue, fill: true });
+        }
+        this.#paintRows();
+        this.#renderFooter();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+    cell.style.position = 'relative';
+    cell.appendChild(handle);
+  }
+
+  #renderDiagnostics() {
+    const diagnostics = this.$.diagnostics;
+    const config = this.configManager.get();
+    const diagnosticsConfig = config.diagnostics || {};
+    if (!diagnosticsConfig.visible) {
+      diagnostics.hidden = true;
+      return;
+    }
+    const declaredData = Array.isArray(config.data) ? config.data.length : null;
+    const paginationTotal = config.pagination?.totalRows;
+    const dataModeControlled = config.dataMode === 'controlled';
+    const allRows = this.dataController.getAllRows?.() || [];
+    const managedTotalRows = allRows.length;
+    const totalRows = dataModeControlled
+      ? paginationTotal ?? declaredData ?? managedTotalRows
+      : managedTotalRows || declaredData || paginationTotal || 0;
+    const displayRows = this.#getDisplayRows();
+    const displayedRows = displayRows.length;
+    const managedFilteredRows = this.dataController.getRows().length;
+    const filteredRows = dataModeControlled &amp;&amp; config.filterMode === 'controlled'
+      ? paginationTotal ?? managedFilteredRows
+      : managedFilteredRows;
+    const filtered = filteredRows !== totalRows;
+    const locale = this.configManager.get().locale || 'fr';
+    const labels = this.configManager.get().labels || {};
+    const diagLabels = labels.diagnostics || {};
+    const labelAvailable = diagLabels.available || 'rows available';
+    const labelFiltered = diagLabels.filtered || 'rows filtered';
+    const labelSelectedSingular = diagLabels.selected || 'selected';
+    const labelSelectedPlural = diagLabels.selectedPlural || labelSelectedSingular;
+    const formatCount = (value) => value.toLocaleString(locale);
+    const selection = this.selectionController?.getSelectedKeys() || [];
+    const selectionInfo = selection.length
+      ? ` · ${formatCount(selection.length)} ${selection.length > 1 ? labelSelectedPlural : labelSelectedSingular}`
+      : '';
+    const defaultText = filtered
+      ? `${formatCount(filteredRows)} ${labelFiltered} / ${formatCount(totalRows)} ${labelAvailable}${selectionInfo}`
+      : `${formatCount(totalRows)} ${labelAvailable}${selectionInfo}`;
+    const formatter = diagnosticsConfig.formatter;
+    const text = typeof formatter === 'function'
+      ? formatter({
+          displayedRows,
+          totalRows,
+          pagination: config.pagination,
+          filteredRows,
+          filtered,
+          selectedRows: selection.length
+        })
+      : defaultText;
+    diagnostics.hidden = !text;
+    diagnostics.textContent = text || '';
+  }
+
+  #updateVirtualRange() {
+    const detail = this.configManager.get().detail || {};
+    const isAuto = detail.rowHeight === 'auto';
+    const baseRows = (() => {
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
+    })().filter((r) => !r?.__detail); // ensure base only
+    const displayRows = this.#getDisplayRows();
+    const viewport = this.$?.scroll || this.$?.body;
+    if (!viewport) return;
+    const viewportRect = viewport.getBoundingClientRect();
+    const rowHeight = this.configManager.get().rowHeight;
+    const totalRows = baseRows.length;
+    // Start index based on base row height
+    const baseRange = computeVirtualRange({
+      scrollTop: viewport.scrollTop,
+      rowHeight,
+      viewportHeight: viewportRect.height,
+      totalRows,
+      buffer: this.configManager.get().bufferSize
+    });
+    let startIndex = baseRange.startIndex;
+    // Compute extra offset contributed by detail rows before startIndex
+    let extraBefore = 0;
+    if (isAuto &amp;&amp; this.state.detailOpen.size) {
+      for (let i = 0; i &lt; startIndex; i += 1) {
+        const row = baseRows[i];
+        if (!row || row.__group) continue;
+        const key = this.selectionController.getKey(row);
+        if (this.state.detailOpen.has(key)) {
+          extraBefore += this.state.detailHeights.get(key) || 0;
+        }
+      }
+    }
+    // Determine endIndex by accumulating heights until viewport filled (+adaptive overscan)
+    let endIndex = startIndex;
+    let acc = 0;
+    let adaptive = 0;
+    if (isAuto &amp;&amp; this.state.detailOpen.size) {
+      // small adaptive overscan to reduce flashing
+      adaptive = Math.min(3 * rowHeight, Array.from(this.state.detailHeights.values()).slice(0, 3).reduce((a, b) => a + (b || 0), 0));
+    }
+    const target = viewportRect.height + (this.configManager.get().bufferSize || 0) * rowHeight + adaptive;
+    while (endIndex &lt; totalRows &amp;&amp; acc &lt; target) {
+      acc += rowHeight;
+      if (isAuto) {
+        const row = baseRows[endIndex];
+        if (row &amp;&amp; !row.__group) {
+          const key = this.selectionController.getKey(row);
+          if (this.state.detailOpen.has(key)) {
+            acc += this.state.detailHeights.get(key) || 0;
+          }
+        }
+      }
+      endIndex += 1;
+    }
+    this.state.virtualRange = { startIndex, endIndex, visibleCount: endIndex - startIndex, offsetY: startIndex * rowHeight + extraBefore };
+    // Total scrollable height = base rows + sum of open detail heights
+    const totalHeight = isAuto
+      ? (totalRows * rowHeight) + Array.from(this.state.detailHeights.values()).reduce((a, b) => a + b, 0)
+      : (displayRows.length * rowHeight);
+    this.$.rows.style.height = `${totalHeight}px`;
+  }
+
+  #resetScrollPosition() {
+    if (this.$?.scroll) {
+      this.$.scroll.scrollTop = 0;
+      this.$.scroll.scrollLeft = 0;
+      this.state.virtualRange = { startIndex: 0, endIndex: 0 };
+    }
+    if (this.$?.headerScroll) {
+      this.$.headerScroll.scrollLeft = 0;
+    }
+  }
+
+  #syncVerticalScrollbarGap() {
+    if (!this.$?.scroll || !this.$?.headerScroll) return;
+    const scrollWidth = this.$.scroll.offsetWidth;
+    const clientWidth = this.$.scroll.clientWidth;
+    if (!scrollWidth || !clientWidth) {
+      return;
+    }
+    const gap = Math.max(0, scrollWidth - clientWidth);
+    if (gap === this.state.verticalScrollbarWidth) {
+      return;
+    }
+    this.state.verticalScrollbarWidth = gap;
+    this.$.headerScroll.style.paddingRight = gap > 0 ? `${gap}px` : '';
+  }
+
+  #applyPinnedOffsets() {
+    this.state.pinnedOffsets = { left: {}, right: {} };
+    const headerCells = Array.from(this.$.header.querySelectorAll('.grid-header-cell'));
+    const leftCells = headerCells.filter((cell) => cell.dataset.pinned === 'left');
+    let leftOffset = 0;
+    leftCells.forEach((cell) => {
+      const width = cell.getBoundingClientRect().width;
+      if (cell.dataset.field) {
+        this.state.pinnedOffsets.left[cell.dataset.field] = leftOffset;
+      }
+      cell.style.left = `${leftOffset}px`;
+      cell.style.right = '';
+      leftOffset += width;
+    });
+    const rightCells = headerCells.filter((cell) => cell.dataset.pinned === 'right').reverse();
+    let rightOffset = 0;
+    rightCells.forEach((cell) => {
+      const width = cell.getBoundingClientRect().width;
+      if (cell.dataset.field) {
+        this.state.pinnedOffsets.right[cell.dataset.field] = rightOffset;
+      }
+      cell.style.right = `${rightOffset}px`;
+      cell.style.left = '';
+      rightOffset += width;
+    });
+    const centerCells = headerCells.filter((cell) => !cell.dataset.pinned);
+    centerCells.forEach((cell) => {
+      cell.style.left = '';
+      cell.style.right = '';
+    });
+    if (this.$?.root) {
+      this.$.root.style.setProperty('--core-grid-pinned-left-width', `${leftOffset}px`);
+      this.$.root.style.setProperty('--core-grid-pinned-right-width', `${rightOffset}px`);
+    }
+  }
+
+  #captureColumnWidths() {
+    if (!this.$?.header) return;
+      const headerCells = this.$.header.querySelectorAll('.grid-header-cell');
+      const widths = {};
+      headerCells.forEach((cell) => {
+        const field = cell.dataset.field;
+        if (!field) return;
+        widths[field] = cell.getBoundingClientRect().width;
+      });
+      this.state.columnWidths = widths;
+  }
+
+  #applyColumnSizing(element, column, { isHeader = false } = {}) {
+    const autoResize = this.configManager.get().columnAutoResize !== false;
+    const defaultWidth = column.minWidth || 160;
+    if (!autoResize) {
+      this.#setFixedWidth(element, column.width || defaultWidth);
+      return;
+    }
+    const layoutWidth = this.state.columnWidths?.[column.field];
+    const targetWidth = column.width || layoutWidth || defaultWidth;
+    this.#setFixedWidth(element, targetWidth);
+  }
+
+  #setFixedWidth(element, width) {
+    element.style.flex = '0 0 auto';
+    element.style.width = `${width}px`;
+    element.style.minWidth = `${width}px`;
+    element.style.maxWidth = `${width}px`;
+    element.style.flexBasis = `${width}px`;
+  }
+
+  #computeAutoColumnLayout(columns) {
+    if (this.configManager.get().columnAutoResize === false) {
+      return null;
+    }
+    const widths = {};
+    const flexibleFields = [];
+    const defaultWidth = this.configManager.get().defaultColumnWidth || 160;
+    let totalWidth = 0;
+    columns.forEach((column) => {
+      if (column.width) {
+        widths[column.field] = column.width;
+        totalWidth += column.width;
+        return;
+      }
+      const baseWidth = column.minWidth || defaultWidth;
+      widths[column.field] = baseWidth;
+      totalWidth += baseWidth;
+      if (!column.pinned) {
+        flexibleFields.push(column.field);
+      }
+    });
+    if (this.#shouldRenderSelectionColumn()) {
+      const selectionWidth = this.#getSelectionColumnWidth();
+      widths[SELECTION_FIELD] = selectionWidth;
+      totalWidth += selectionWidth;
+    }
+    const availableWidth = this.$?.scroll?.clientWidth || this.$?.root?.clientWidth || totalWidth;
+    if (flexibleFields.length &amp;&amp; availableWidth > totalWidth) {
+      const extra = (availableWidth - totalWidth) / flexibleFields.length;
+      flexibleFields.forEach((field) => {
+        widths[field] += extra;
+      });
+      totalWidth = availableWidth;
+    }
+    return { widths, totalWidth };
+  }
+
+  #applyAutoLayoutWidth(totalWidth) {
+    if (!this.$) return;
+    const widthValue = totalWidth ? `${totalWidth}px` : '';
+    if (this.$.rows) {
+      this.$.rows.style.minWidth = widthValue;
+    }
+    if (this.$.headerCenter) {
+      this.$.headerCenter.style.minWidth = widthValue;
+    }
+  }
+
+  #setFlexibleWidth(element) {
+      element.style.flex = '1';
+      element.style.width = '';
+      element.style.minWidth = '';
+      element.style.maxWidth = '';
+      element.style.flexBasis = '';
+  }
+
+  #isGroupingEnabled() {
+    const grouping = this.configManager.get().grouping || {};
+    return grouping.enabled &amp;&amp; Array.isArray(grouping.columns) &amp;&amp; grouping.columns.length > 0;
+  }
+
+  #syncGroupingState() {
+    if (!this.#isGroupingEnabled()) {
+      this.state.groupSignature = null;
+      this.state.groupExpansion = new Map();
+      return;
+    }
+    const grouping = this.configManager.get().grouping;
+    const signature = grouping.columns.join('|');
+    if (signature !== this.state.groupSignature) {
+      this.state.groupSignature = signature;
+      const next = new Map();
+      if (grouping.persistent &amp;&amp; Array.isArray(grouping.expandedKeys)) {
+        grouping.expandedKeys.forEach((key) => next.set(key, true));
+      }
+      this.state.groupExpansion = next;
+    }
+  }
+
+  #isGroupExpanded(key) {
+    if (this.state.groupExpansion.has(key)) {
+      return this.state.groupExpansion.get(key);
+    }
+    const grouping = this.configManager.get().grouping || {};
+    return grouping.collapseDefault !== 'collapsed';
+  }
+
+  #toggleGroupNode(node, expanded) {
+    const next = typeof expanded === 'boolean' ? expanded : !this.#isGroupExpanded(node.key);
+    this.state.groupExpansion.set(node.key, next);
+    this.#syncExpandedKeysToConfig();
+    this.#emit(next ? 'group-open' : 'group-close', {
+      key: node.key,
+      field: node.field,
+      value: node.value
+    });
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  #toggleGroupNodeAnimated(node, expanded) {
+    const grouping = this.configManager.get().grouping || {};
+    if (grouping.animated === false) {
+      this.#toggleGroupNode(node, expanded);
+      return;
+    }
+    const wantExpand = typeof expanded === 'boolean' ? expanded : !this.#isGroupExpanded(node.key);
+    if (wantExpand) {
+      this.#toggleGroupNode(node, true);
+      requestAnimationFrame(() => {
+        const rows = this.#collectFollowingRowsForGroup(node);
+        rows.forEach((el) => {
+          el.classList.add('row-fade-in');
+          setTimeout(() => el.classList.remove('row-fade-in'), 260);
+        });
+      });
+      return;
+    }
+    const rows = this.#collectFollowingRowsForGroup(node);
+    if (!rows.length) {
+      this.#toggleGroupNode(node, false);
+      return;
+    }
+    rows.forEach((el) => el.classList.add('row-fade-out'));
+    setTimeout(() => {
+      rows.forEach((el) => el.classList.remove('row-fade-out'));
+      this.#toggleGroupNode(node, false);
+    }, 220);
+  }
+
+  #collectFollowingRowsForGroup(node) {
+    const container = this.$?.virtual;
+    if (!container) return [];
+    const selector = `.group-row[data-group-key="${CSS &amp;&amp; CSS.escape ? CSS.escape(node.key) : node.key}"]`;
+    const start = container.querySelector(selector);
+    if (!start) return [];
+    const collected = [];
+    const baseLevel = node.level ?? 0;
+    const parseLevel = (el) => {
+      const m = (el.className || '').match(/level-(\\d+)/);
+      return m ? parseInt(m[1], 10) : -1;
+    };
+    let el = start.nextElementSibling;
+    while (el) {
+      const isGroup = el.classList.contains('group-row');
+      if (isGroup) {
+        const level = parseLevel(el);
+        if (level &lt;= baseLevel) break;
+      }
+      collected.push(el);
+      el = el.nextElementSibling;
+    }
+    return collected;
+  }
+
+  expandAllGroups() {
+    this.#setAllGroupExpansion(true);
+    this.#emit('group-expand-all', {});
+  }
+
+  collapseAllGroups() {
+    this.#setAllGroupExpansion(false);
+    this.#emit('group-collapse-all', {});
+  }
+
+  #setAllGroupExpansion(expanded) {
+    if (!this.#isGroupingEnabled()) return;
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree)) return;
+    const map = new Map();
+    const collect = (nodes) => {
+      nodes.forEach((node) => {
+        if (node.__group) {
+          map.set(node.key, expanded);
+          collect(node.children || []);
+        }
+      });
+    };
+    collect(tree);
+    this.state.groupExpansion = map;
+    this.#syncExpandedKeysToConfig();
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  /**
+  * Returns the keys of groups that are currently expanded.
+  * @returns {string[]} List of keys
+   */
+  getExpandedKeys() {
+    return Array.from(this.state.groupExpansion.entries())
+      .filter(([, expanded]) => expanded)
+      .map(([key]) => key);
+  }
+
+  /**
+  * Applies an expansion state from a list of group keys.
+   * Persiste `expandedKeys` quand `grouping.persistent === true`.
+   * @param {string[]} keys
+   */
+  setExpandedKeys(keys = []) {
+    if (!Array.isArray(keys)) return;
+    const next = new Map();
+    keys.filter(Boolean).forEach((key) => next.set(key, true));
+    this.state.groupExpansion = next;
+    this.#syncExpandedKeysToConfig();
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  /**
+  * Expands all groups up to the given depth (0 = root).
+   * @param {number} level
+   */
+  expandToDepth(level = 1) {
+    if (!this.#isGroupingEnabled()) return;
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree)) return;
+    const target = Math.max(0, Number(level) || 0);
+    const map = new Map();
+    const visit = (nodes) => {
+      nodes.forEach((node) => {
+        if (!node || !node.__group) return;
+        if (node.totalRow) return;
+        map.set(node.key, (node.level ?? 0) &lt; target);
+        visit(node.children || []);
+      });
+    };
+    visit(tree);
+    this.state.groupExpansion = map;
+    this.#syncExpandedKeysToConfig();
+    this.#updateVirtualRange();
+    this.#paintRows();
+  }
+
+  #syncExpandedKeysToConfig() {
+    const grouping = this.configManager.get().grouping || {};
+    if (grouping.persistent !== true) return;
+    const expandedKeys = this.getExpandedKeys();
+    this.configManager.update({
+      grouping: {
+        ...grouping,
+        expandedKeys
+      }
+    });
+    this.#emit('group-expandedkeys-change', { expandedKeys });
+  }
+
+  #paintRows() {
+    const { startIndex, endIndex, offsetY = startIndex * this.configManager.get().rowHeight } = this.state.virtualRange;
+    // Build from base rows and interleave details to avoid index drift with variable heights
+    const baseRows = (() => {
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
+    })().filter((r) => !r?.__detail);
+    const rows = [];
+    for (let i = startIndex; i &lt; endIndex; i += 1) {
+      const r = baseRows[i];
+      if (!r) break;
+      rows.push(r);
+      if (!r.__group) {
+        const key = this.selectionController.getKey(r);
+        if (this.state.detailOpen.has(key)) {
+          rows.push({ __detail: true, key, parentRow: r });
+        }
+      }
+    }
+    const fragment = document.createDocumentFragment();
+    rows.forEach((row, rowOffset) => {
+      const rowIndex = startIndex + rowOffset;
+      fragment.appendChild(this.#renderRow(row, rowIndex));
+    });
+    // Apply precise offset including extra detail heights above
+    this.$.virtual.style.cssText = `transform: translateY(${offsetY}px);`;
+    this.$.virtual.innerHTML = '';
+    this.$.virtual.appendChild(fragment);
+    this.#renderFrozenRows();
+    // a11y: update rowcount metadata for screen readers
+    const totalRows = baseRows.length;
+    if (this.$?.rows) {
+      this.$.rows.setAttribute('aria-rowcount', String(totalRows));
+    }
+    // Update empty state from data controller
+    const hasAny = (this.dataController.getRows()?.length || 0) > 0;
+    this.$.empty.hidden = hasAny;
+  }
+
+  #renderRow(row, rowIndex) {
+    if (row &amp;&amp; row.__group) {
+      return this.#renderGroupRow(row.node);
+    }
+    if (row &amp;&amp; row.__detail) {
+      return this.#renderDetailRow(row, rowIndex);
+    }
+    return this.#renderDataRow(row, rowIndex);
+  }
+
+  #renderDataRow(row, rowIndex) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'grid-row';
+    rowEl.style.height = `${this.configManager.get().rowHeight}px`;
+    rowEl.setAttribute('role', 'row');
+    rowEl.setAttribute('aria-rowindex', String(rowIndex + 1));
+    if (this.selectionController.isSelected(row)) {
+      rowEl.classList.add('selected');
+    }
+    rowEl.addEventListener('click', (event) => {
+      // Ignore click bubbling from active editors to avoid repaint/closing select
+      if (event.target?.closest?.('.grid-cell.editing')) return;
+      if (event.target?.closest?.('input,select,textarea,button')) return;
+      if (event.target?.closest?.('.selection-cell')) return;
+      this.#handleRowSelectionClick(row, event);
+      const detail = this.configManager.get().detail || {};
+      if (detail.enabled &amp;&amp; detail.openOnRowClick) {
+        const key = this.selectionController.getKey(row);
+        this.toggleRowDetail?.(key, row, rowIndex);
+      }
+    });
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const detailCaretColumn = this.#shouldRenderDetailCaretColumn();
+    // Render selection cell first (if enabled), then caret column
+    let colIndex = 1;
+    if (selectionEnabled) {
+      const sel = this.#renderSelectionCell(row);
+      sel.setAttribute('role', 'gridcell');
+      sel.setAttribute('aria-colindex', String(colIndex));
+      sel.dataset.colindex = String(colIndex);
+      colIndex += 1;
+      rowEl.appendChild(sel);
+    }
+    if (detailCaretColumn) {
+      const caretCell = this.#renderDetailCaretCell(row, rowIndex);
+      caretCell.setAttribute('role', 'gridcell');
+      caretCell.setAttribute('aria-colindex', String(colIndex));
+      caretCell.dataset.colindex = String(colIndex);
+      colIndex += 1;
+      rowEl.appendChild(caretCell);
+    }
+    const columns = this.#getOrderedColumns();
+    const firstGroupField = this.#getGroupingOrder()[0];
+    const rightBoundary = this.state.pinBoundaries?.right;
+    let isFirstCell = true;
+    columns.forEach((column) => {
+      const cell = document.createElement('div');
+      cell.className = 'grid-cell';
+      cell.setAttribute('role', 'gridcell');
+      cell.setAttribute('aria-colindex', String(colIndex));
+      cell.dataset.colindex = String(colIndex);
+      colIndex += 1;
+      this.#decoratePinnedCell(cell, column, rightBoundary);
+      this.#applyColumnSizing(cell, column);
+      if (this.#isGroupingEnabled() &amp;&amp; firstGroupField &amp;&amp; column.field === firstGroupField) {
+        const level = row?.__groupLevel || 0;
+        cell.style.paddingLeft = `${level * 16}px`;
+        if (level > 0) {
+          cell.classList.add('group-indent');
+        }
+      }
+      if (isFirstCell) {
+        const detail = this.configManager.get().detail || {};
+        // compute editing state early to avoid rendering inline caret while editing
+        const isEditingThis = this.state.editing &amp;&amp; this.state.editing.rowIndex === rowIndex &amp;&amp; this.state.editing.field === column.field;
+        if (detail.enabled &amp;&amp; detail.showCaret &amp;&amp; !detail.caretColumn &amp;&amp; !isEditingThis) {
+          const key = this.selectionController.getKey(row);
+          const expanded = this.isDetailOpen(key);
+          const caret = document.createElement('button');
+          caret.type = 'button';
+          caret.className = `detail-caret ${expanded ? 'expanded' : ''}`;
+          caret.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
+          caret.setAttribute('aria-expanded', String(expanded));
+          // link to detail row id if exists
+          caret.setAttribute('aria-controls', `detail-for-${key}`);
+          // Ensure visibility even if CSS is not updated by providing a glyph
+          caret.textContent = expanded ? '▾' : '▸';
+          const stop = (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+          };
+          caret.addEventListener('mousedown', stop);
+          caret.addEventListener('dblclick', stop);
+          caret.addEventListener('click', (ev) => {
+            stop(ev);
+            const before = this.isDetailOpen(key);
+            this.toggleRowDetail(key, row, rowIndex);
+            caret.classList.toggle('expanded', !before);
+            caret.setAttribute('aria-expanded', String(!before));
+            caret.textContent = !before ? '▾' : '▸';
+            // restore focus to caret after toggle
+            caret.focus();
+          });
+          caret.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              const before = this.isDetailOpen(key);
+              this.toggleRowDetail(key, row, rowIndex);
+              caret.classList.toggle('expanded', !before);
+              caret.setAttribute('aria-expanded', String(!before));
+              caret.textContent = !before ? '▾' : '▸';
+              caret.focus();
+            }
+          });
+          // inline caret: position absolute with reserved padding
+          cell.classList.add('detail-with-caret');
+          caret.classList.add('inline');
+          cell.appendChild(caret);
+        }
+        isFirstCell = false;
+      }
+      const value = isFeatureColumn(column) ? null : row[column.field];
+      const editing = !isFeatureColumn(column)
+        &amp;&amp; this.state.editing
+        &amp;&amp; this.state.editing.rowIndex === rowIndex
+        &amp;&amp; this.state.editing.field === column.field;
+      if (editing) {
+        cell.classList.add('editing');
+        const commit = ({ value: nextValue, navigate } = {}) => {
+          this.#commitEdit(rowIndex, column.field, nextValue);
+          if (navigate) {
+            this.#navigateAfterCommit(rowIndex, columns.indexOf(column), navigate);
+          }
+        };
+        const cancel = () => {
+          this.#emit('cell-edit-cancel', { rowIndex, field: column.field, value });
+          this.state.editing = null;
+          this.#paintRows();
+        };
+        // 1) Column-level editRenderer override
+        if (typeof column.editRenderer === 'function') {
+          const editorEl = column.editRenderer({
+            row,
+            column,
+            value,
+            rowIndex,
+            params: column.editorParams || {},
+            commit,
+            cancel,
+            grid: this
+          });
+          if (editorEl instanceof Node) {
+            cell.appendChild(editorEl);
+            setTimeout(() => editorEl.focus?.(), 0);
+            rowEl.appendChild(cell);
+            return rowEl;
+          }
+        }
+        // 2) Resolve editor from registry or fallback to 'text'
+        const type = column.editor || 'text';
+        const renderer = this.editorRegistry.get(type);
+        const editorEl = renderer({
+          row,
+          column,
+          value,
+          rowIndex,
+          params: column.editorParams || {},
+          commit,
+          cancel,
+          grid: this
+        });
+        if (editorEl instanceof Node) {
+          cell.appendChild(editorEl);
+        } else {
+          // safety fallback
+          const fallback = document.createElement('input');
+          fallback.value = value ?? '';
+          fallback.addEventListener('blur', () => commit({ value: fallback.value }));
+          cell.appendChild(fallback);
+          setTimeout(() => fallback.focus(), 0);
+        }
+      } else {
+        const content = isFeatureColumn(column)
+          ? this.#renderFeatureCellContent(row, rowIndex, column)
+          : this.#renderCellContent({ row, column, value, rowIndex });
+        if (content instanceof Node) {
+          cell.appendChild(content);
+        } else {
+          cell.appendChild(document.createTextNode(content ?? ''));
+        }
+        if (
+          this.state.activeCell
+          &amp;&amp; this.state.activeCell.rowIndex === rowIndex
+          &amp;&amp; this.state.activeCell.field === column.field
+        ) {
+          cell.classList.add('cell-active');
+          this.#attachFillHandle(cell, rowIndex, column.field);
+        }
+        cell.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (isFeatureColumn(column)) return;
+          this.#setActiveCell(rowIndex, column.field);
+          this.#paintRows();
+        });
+        const startEdit = () => {
+          if (isFeatureColumn(column) || !this.#isCellEditable(column)) return;
+          this.#emit('cell-edit-start', { rowIndex, field: column.field, value });
+          this.state.editing = { rowIndex, field: column.field };
+          this.#paintRows();
+        };
+        cell.addEventListener('dblclick', (event) => {
+          if (event.target &amp;&amp; event.target.closest &amp;&amp; event.target.closest('.detail-caret')) {
+            return;
+          }
+          startEdit();
+        });
+        cell.tabIndex = 0;
+        cell.addEventListener('keydown', (ev) => {
+          if (ev.key === 'F2' || ev.key === 'Enter') {
+            ev.preventDefault();
+            startEdit();
+          }
+          // Basic cell-to-cell navigation
+          if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+            ev.preventDefault();
+            const current = Number(cell.dataset.colindex || '1');
+            const nextIndex = ev.key === 'ArrowLeft' ? current - 1 : current + 1;
+            const target = rowEl.querySelector(`.grid-cell,[data-field="${SELECTION_FIELD}"]`);
+            const next = rowEl.querySelector(`[data-colindex="${nextIndex}"]`);
+            if (next) next.focus();
+          }
+          if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            const current = Number(cell.dataset.colindex || '1');
+            const sibling = ev.key === 'ArrowDown' ? rowEl.nextElementSibling : rowEl.previousElementSibling;
+            if (sibling &amp;&amp; sibling.classList.contains('grid-row')) {
+              const next = sibling.querySelector(`[data-colindex="${current}"]`);
+              if (next) next.focus();
+            }
+          }
+        });
+      }
+      rowEl.appendChild(cell);
+    });
+    return rowEl;
+  }
+
+  #renderDetailRow(detailItem, rowIndex) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'grid-row detail-row';
+    const isAuto = this.configManager.get().detail?.rowHeight === 'auto';
+    rowEl.style.height = isAuto ? 'auto' : `${this.configManager.get().rowHeight}px`;
+    rowEl.id = `detail-for-${detailItem.key}`;
+    const cell = document.createElement('div');
+    cell.className = 'grid-cell detail-cell';
+    cell.style.flex = '1 1 auto';
+    const container = document.createElement('div');
+    container.className = 'detail-container';
+    cell.appendChild(container);
+    rowEl.appendChild(cell);
+    const detail = this.configManager.get().detail || {};
+    const renderer = detail.renderer;
+    // Content cache to prevent re-triggering async renders every paint
+    this.state.detailContent = this.state.detailContent || new Map();
+    const cached = this.state.detailContent.get(detailItem.key);
+    if (cached != null) {
+      container.innerHTML = cached;
+      if (this.configManager.get().detail?.rowHeight === 'auto') {
+        // ensure measurement after injecting cached content
+        const key = detailItem.key;
+        const scheduleApplyHeight = () => {
+          if (this.state.detailRaf) {
+            cancelAnimationFrame(this.state.detailRaf);
+          }
+          this.state.detailRaf = requestAnimationFrame(() => {
+            const h = rowEl.getBoundingClientRect().height;
+            const prev = this.state.detailHeights.get(key) || 0;
+            if (Math.abs(prev - h) > 0.5) {
+              this.state.detailHeights.set(key, h);
+              this.#emit('detail-resize', { key, rowIndex, height: h });
+              this.#updateVirtualRange();
+              this.#paintRows();
+            }
+            if (!prev &amp;&amp; h > 0) {
+              this.#emit('detail-rendered', { key, rowIndex, height: h });
+            }
+            this.state.detailRaf = null;
+          });
+        };
+        scheduleApplyHeight();
+      }
+      return rowEl;
+    }
+    if (typeof renderer === 'function') {
+      const payload = {
+        row: detailItem.parentRow,
+        rowIndex,
+        columns: this.configManager.getColumns(),
+        container,
+        grid: this
+      };
+      const result = renderer(payload);
+      // Promise support (async renderer)
+      if (result &amp;&amp; typeof result.then === 'function') {
+        // emit loading event
+        this.#emit('detail-loading', { key: detailItem.key, rowIndex });
+        // place skeleton
+        container.innerHTML = `
+          &lt;div class="detail-skeleton" aria-hidden="true">
+            &lt;div class="line wide">&lt;/div>
+            &lt;div class="line mid">&lt;/div>
+            &lt;div class="line narrow">&lt;/div>
+          &lt;/div>
+        `;
+        // track render sequence to cancel outdated resolutions
+        this.state.detailRenderSeq = this.state.detailRenderSeq || new Map();
+        const seq = (this.state.detailRenderSeq.get(detailItem.key) || 0) + 1;
+        this.state.detailRenderSeq.set(detailItem.key, seq);
+        result.then((nodeOrString) => {
+          // cancel if outdated
+          if (this.state.detailRenderSeq.get(detailItem.key) !== seq) return;
+          // cancel if closed
+          if (!this.state.detailOpen.has(detailItem.key)) return;
+          // apply content
+          container.innerHTML = '';
+          if (nodeOrString instanceof Node) {
+            container.appendChild(nodeOrString);
+          } else if (nodeOrString != null) {
+            container.innerHTML = String(nodeOrString);
+          }
+          // cache final HTML to avoid re-render loop on next paints
+          this.state.detailContent.set(detailItem.key, container.innerHTML);
+          // measure after content applied
+          if (this.configManager.get().detail?.rowHeight === 'auto') {
+            scheduleApplyHeight();
+          }
+        }).catch((error) => {
+          // emit error
+          this.#emit('detail-error', { key: detailItem.key, rowIndex, error: String(error) });
+        });
+      } else {
+        if (result instanceof Node) {
+          container.appendChild(result);
+        } else if (typeof result === 'string') {
+          container.innerHTML = result;
+        }
+      }
+    } else {
+      container.textContent = 'No detail renderer provided';
+    }
+    // Measure and observe height if auto
+    if (this.configManager.get().detail?.rowHeight === 'auto') {
+      const key = detailItem.key;
+      const scheduleApplyHeight = () => {
+        if (this.state.detailRaf) {
+          cancelAnimationFrame(this.state.detailRaf);
+        }
+        this.state.detailRaf = requestAnimationFrame(() => {
+          const h = rowEl.getBoundingClientRect().height;
+          const prev = this.state.detailHeights.get(key) || 0;
+          if (Math.abs(prev - h) > 0.5) {
+            this.state.detailHeights.set(key, h);
+            this.#emit('detail-resize', { key, rowIndex, height: h });
+            this.#updateVirtualRange();
+            this.#paintRows();
+          }
+          // emit rendered at first measure
+          if (!prev &amp;&amp; h > 0) {
+            this.#emit('detail-rendered', { key, rowIndex, height: h });
+          }
+          this.state.detailRaf = null;
+        });
+      };
+      scheduleApplyHeight();
+      if (typeof ResizeObserver !== 'undefined') {
+        const obs = new ResizeObserver(() => scheduleApplyHeight());
+        obs.observe(rowEl);
+        this.state.detailObservers.set(key, obs);
+      }
+    }
+    return rowEl;
+  }
+
+  #renderDetailCaretCell(row, rowIndex) {
+    const cell = document.createElement('div');
+    cell.className = 'grid-cell detail-column pinned-left';
+    const width = 28;
+    cell.style.flex = '0 0 auto';
+    cell.style.width = `${width}px`;
+    cell.style.minWidth = `${width}px`;
+    cell.style.maxWidth = `${width}px`;
+    cell.style.flexBasis = `${width}px`;
+    const detail = this.configManager.get().detail || {};
+    if (detail.enabled &amp;&amp; detail.showCaret) {
+      const key = this.selectionController.getKey(row);
+      const expanded = this.isDetailOpen(key);
+      const caret = document.createElement('button');
+      caret.type = 'button';
+      caret.className = `detail-caret ${expanded ? 'expanded' : ''}`;
+      caret.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
+      caret.setAttribute('aria-expanded', String(expanded));
+      caret.setAttribute('aria-controls', `detail-for-${key}`);
+      caret.textContent = expanded ? '▾' : '▸';
+      const stop = (ev) => {
+        if (detail.caretAffectsSelection !== true) {
+          ev.stopPropagation();
+        }
+        ev.preventDefault();
+      };
+      caret.addEventListener('mousedown', stop);
+      caret.addEventListener('dblclick', stop);
+      caret.addEventListener('click', (ev) => {
+        stop(ev);
+        const before = this.isDetailOpen(key);
+        this.toggleRowDetail(key, row, rowIndex);
+        caret.classList.toggle('expanded', !before);
+        caret.setAttribute('aria-expanded', String(!before));
+        caret.textContent = !before ? '▾' : '▸';
+        caret.focus();
+      });
+      caret.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          const before = this.isDetailOpen(key);
+          this.toggleRowDetail(key, row, rowIndex);
+          caret.classList.toggle('expanded', !before);
+          caret.setAttribute('aria-expanded', String(!before));
+          caret.textContent = !before ? '▾' : '▸';
+          caret.focus();
+        }
+      });
+      cell.appendChild(caret);
+    }
+    return cell;
+  }
+
+  #renderGroupRow(node) {
+    const rowEl = document.createElement('div');
+    rowEl.className = `grid-row group-row level-${node.level}`;
+    rowEl.style.height = `${this.configManager.get().rowHeight}px`;
+    rowEl.dataset.groupKey = node.key;
+    // Accessibility and focus
+    rowEl.tabIndex = 0;
+    rowEl.setAttribute('role', 'row');
+    rowEl.setAttribute('aria-level', String((node.level ?? 0) + 1));
+    rowEl.setAttribute('aria-expanded', String(this.#isGroupExpanded(node.key)));
+    const expanded = this.#isGroupExpanded(node.key);
+    rowEl.addEventListener('click', (event) => {
+      if (event.target.closest('.group-caret')) {
+        return;
+      }
+      this.#toggleGroupNodeAnimated(node, !expanded);
+    });
+    rowEl.addEventListener('keydown', (event) => {
+      const key = event.key;
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault();
+        this.#toggleGroupNodeAnimated(node, !this.#isGroupExpanded(node.key));
+        return;
+      }
+      if (key === 'ArrowRight') {
+        event.preventDefault();
+        this.#toggleGroupNodeAnimated(node, true);
+        return;
+      }
+      if (key === 'ArrowLeft') {
+        event.preventDefault();
+        this.#toggleGroupNodeAnimated(node, false);
+        return;
+      }
+      if (key === 'ArrowDown') {
+        event.preventDefault();
+        this.#focusAdjacentRow(rowEl, 'next');
+        return;
+      }
+      if (key === 'ArrowUp') {
+        event.preventDefault();
+        this.#focusAdjacentRow(rowEl, 'prev');
+      }
+    });
+    const columns = this.#getOrderedColumns();
+    const rightBoundary = this.state.pinBoundaries?.right;
+    // Adds an aligned pinned selection cell when enabled
+    const selectionEnabled = this.#shouldRenderSelectionColumn();
+    const selection = this.configManager.get().selection || {};
+    const groupSelectEnabled = selectionEnabled &amp;&amp; selection.mode === 'multi' &amp;&amp; selection.groupBehavior === 'toggle-descendants';
+    if (groupSelectEnabled) {
+      const selCell = document.createElement('div');
+      selCell.className = 'grid-cell selection-cell pinned-left';
+      selCell.dataset.field = SELECTION_FIELD;
+      selCell.dataset.pinned = 'left';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'selection-checkbox';
+      const descendantRows = this.#getGroupLeafRows(node);
+      const total = descendantRows.length;
+      const selectedCount = descendantRows.reduce((acc, r) => acc + (this.selectionController.isSelected(r) ? 1 : 0), 0);
+      checkbox.checked = total > 0 &amp;&amp; selectedCount === total;
+      checkbox.indeterminate = selectedCount > 0 &amp;&amp; selectedCount &lt; total;
+      checkbox.addEventListener('click', (event) => event.stopPropagation());
+      checkbox.addEventListener('change', () => {
+        const targetSelected = checkbox.checked;
+        this.selectionController.setRowsSelected(descendantRows, targetSelected);
+      });
+      selCell.appendChild(checkbox);
+      const width = this.#getSelectionColumnWidth();
+      selCell.style.flex = '0 0 auto';
+      selCell.style.width = `${width}px`;
+      selCell.style.minWidth = `${width}px`;
+      selCell.style.maxWidth = `${width}px`;
+      selCell.style.flexBasis = `${width}px`;
+      const offsets = this.state.pinnedOffsets.left || {};
+      selCell.style.left = `${offsets[SELECTION_FIELD] || 0}px`;
+      selCell.style.right = '';
+      rowEl.appendChild(selCell);
+    }
+    columns.forEach((column, index) => {
+      const cell = document.createElement('div');
+      cell.className = 'grid-cell group-cell';
+      this.#decoratePinnedCell(cell, column, rightBoundary);
+      this.#applyColumnSizing(cell, column);
+      if (column.field === node.field) {
+        cell.classList.add('group-label-cell');
+        cell.style.paddingLeft = `${node.level * 16}px`;
+        const caret = this.#renderGroupCaret(node, expanded);
+        cell.appendChild(caret);
+        const label = document.createElement('span');
+        label.className = 'group-label';
+        const formatter = this.configManager.get().grouping?.groupLabelFormatter;
+        const defaultText = `${node.label}: ${node.value} (${node.count})`;
+        if (typeof formatter === 'function') {
+          const out = formatter({ node, aggregates: node.aggregates, level: node.level });
+          if (out instanceof Node) {
+            label.appendChild(out);
+          } else {
+            label.textContent = out ?? defaultText;
+          }
+        } else {
+          label.textContent = defaultText;
+        }
+        cell.appendChild(label);
+      } else if (node.aggregates &amp;&amp; typeof node.aggregates[column.field] !== 'undefined' &amp;&amp; node.aggregates[column.field] !== null) {
+        const aggregateValue = node.aggregates[column.field];
+        const formatted = typeof column.formatter === 'function'
+          ? column.formatter({ value: aggregateValue, row: null, column, rowIndex: null })
+          : aggregateValue;
+        cell.textContent = formatted ?? '';
+      } else {
+        cell.textContent = '';
+      }
+      rowEl.appendChild(cell);
+    });
+    return rowEl;
+  }
+
+  #renderGroupCaret(node, expanded) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'group-caret';
+    button.setAttribute('aria-label', expanded ? 'Réduire le groupe' : 'Développer le groupe');
+    button.setAttribute('aria-expanded', String(expanded));
+    button.innerHTML = expanded ? '▾' : '▸';
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.#toggleGroupNodeAnimated(node, !expanded);
+    });
+    return button;
+  }
+
+  #focusAdjacentRow(currentEl, direction = 'next') {
+    if (!currentEl) return;
+    let el = direction === 'next' ? currentEl.nextElementSibling : currentEl.previousElementSibling;
+    while (el) {
+      if (el.classList &amp;&amp; el.classList.contains('grid-row')) {
+        el.focus();
+        return;
+      }
+      el = direction === 'next' ? el.nextElementSibling : el.previousElementSibling;
+    }
+  }
+
+  #getGroupLeafRows(node) {
+    const rows = [];
+    const walk = (n) => {
+      if (!n) return;
+      if (n.__leaf &amp;&amp; n.row) {
+        rows.push(n.row);
+        return;
+      }
+      if (n.__group &amp;&amp; Array.isArray(n.children)) {
+        n.children.forEach(walk);
+      }
+    };
+    walk(node);
+    return rows;
+  }
+
+  #decoratePinnedCell(cell, column, rightBoundary) {
+    cell.dataset.pinned = column.pinned || '';
+    if (column.pinned === 'left') {
+      cell.classList.add('pinned-left');
+      cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
+      cell.style.right = '';
+    } else if (column.pinned === 'right') {
+      cell.classList.add('pinned-right');
+      cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
+      cell.style.left = '';
+      if (column.field === rightBoundary) {
+        cell.classList.add('pin-right-boundary');
+      }
+    } else {
+      cell.classList.remove('pinned-left', 'pinned-right');
+      cell.style.left = '';
+      cell.style.right = '';
+    }
+  }
+
+  #renderSelectionCell(row) {
+    const cell = document.createElement('div');
+    cell.className = 'grid-cell selection-cell pinned-left';
+    cell.dataset.field = SELECTION_FIELD;
+    cell.dataset.pinned = 'left';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'selection-checkbox';
+    checkbox.checked = this.selectionController.isSelected(row);
+    checkbox.addEventListener('click', (event) => event.stopPropagation());
+    checkbox.addEventListener('change', (event) => {
+      this.#handleSelectionCheckboxChange(row, checkbox, event);
+    });
+    cell.appendChild(checkbox);
+    const width = this.#getSelectionColumnWidth();
+    cell.style.flex = '0 0 auto';
+    cell.style.width = `${width}px`;
+    cell.style.minWidth = `${width}px`;
+    cell.style.maxWidth = `${width}px`;
+    cell.style.flexBasis = `${width}px`;
+    const offsets = this.state.pinnedOffsets.left || {};
+    cell.style.left = `${offsets[SELECTION_FIELD] || 0}px`;
+    cell.style.right = '';
+    return cell;
+  }
+
+  #renderCellContent({ row, column, value, rowIndex }) {
+    if (typeof column.renderer === 'function') {
+      return column.renderer({ value, row, column, rowIndex });
+    }
+    if (typeof column.formatter === 'function') {
+      return column.formatter({ value, row, column, rowIndex });
+    }
+    return value;
+  }
+
+  #commitEdit(rowIndex, field, value) {
+    this.state.editing = null;
+    const column = (this.configManager.getColumns() || []).find((c) => c.field === field) || {};
+    const previousRow = this.dataController.getRow(rowIndex);
+    const oldValue = previousRow ? previousRow[field] : undefined;
+    if (this.configManager.get().edit?.undo !== false &amp;&amp; !this.#isEditControlled(column)) {
+      this.editHistory.push({ rowIndex, field, oldValue, newValue: value });
+    }
+    if (this.#isEditControlled(column)) {
+      const commit = () => {
+        // apply mutation then emit edited
+        this.dataController.updateCell(rowIndex, field, value);
+        this.#emit('cell-edited', { rowIndex, field, value });
+        this.repaint();
+      };
+      const reject = (reason) => {
+        this.#emit('cell-edit-cancel', { rowIndex, field, value, reason });
+        this.repaint();
+      };
+      this.#emit('cell-edit-request', { rowIndex, field, value, commit, reject, row: this.dataController.getRow?.(rowIndex) });
+      return;
+    }
+    // managed: apply immediately
+    this.dataController.updateCell(rowIndex, field, value);
+    this.#emit('cell-edited', { rowIndex, field, value });
+    this.#setActiveCell(rowIndex, field);
+    this.#paintRows();
+    this.#renderFooter();
+  }
+
+  #isCellEditable(column) {
+    const edit = this.configManager.get().edit || {};
+    const enabled = edit.enabled !== false;
+    const colEditable = column.editable !== false;
+    return enabled &amp;&amp; colEditable;
+  }
+
+  #isEditControlled(column) {
+    const globalMode = this.configManager.get().edit?.mode === 'controlled';
+    const colMode = column &amp;&amp; typeof column.editMode === 'string' ? column.editMode : null;
+    const mode = colMode || (globalMode ? 'controlled' : 'managed');
+    return mode === 'controlled';
+  }
+
+  #navigateAfterCommit(rowIndex, colIndex, { tab, shift }) {
+    const columns = this.#getOrderedColumns();
+    const isEditable = (col) => this.#isCellEditable(col);
+    let nextRow = rowIndex;
+    let nextCol = colIndex;
+    const delta = tab ? (shift ? -1 : 1) : 1;
+    // search next editable cell
+    for (let i = 0; i &lt; columns.length * 2; i += 1) {
+      nextCol += delta;
+      if (nextCol >= columns.length) {
+        nextCol = 0;
+        nextRow += 1;
+      } else if (nextCol &lt; 0) {
+        nextCol = columns.length - 1;
+        nextRow -= 1;
+      }
+      if (nextRow &lt; 0) break;
+      const col = columns[nextCol];
+      if (col &amp;&amp; isEditable(col)) {
+        this.state.editing = { rowIndex: nextRow, field: col.field };
+        this.#paintRows();
+        return;
+      }
+    }
+    // no next editable cell; just repaint
+    this.#paintRows();
+  }
+
+  /**
+   * Computes the next sort model after a header click (asc → desc → off cycle per column).
+   * Additional columns stack in click order, matching managed multi-sort behaviour.
+   * @param {{ field: string }} column
+   * @returns {{ field: string, direction: 'asc'|'desc'|null, sortModel: Array&lt;{ field: string, direction: 'asc'|'desc' }> }}
+   * @private
+   */
+  #computeNextSortModel(column) {
+    const current = this.dataController.sortModel?.find((item) => item.field === column.field);
+    let direction = 'asc';
+    if (current?.direction === 'asc') direction = 'desc';
+    else if (current?.direction === 'desc') direction = null;
+    const sortModel = (this.dataController.sortModel || []).filter((item) => item.field !== column.field);
+    if (direction) {
+      sortModel.push({ field: column.field, direction });
+    }
+    return { field: column.field, direction, sortModel };
+  }
+
+  /**
+   * Handles a sort header click.
+   * Emits `sort-request` with `{ field, direction, sortModel, model }` in controlled mode.
+   * @param {{ field: string }} column
+   * @private
+   */
+  #handleSort(column) {
+    if (isFeatureColumn(column) || column.sortable === false) return;
+    const { field, direction, sortModel } = this.#computeNextSortModel(column);
+    this.dataController.setSortModel(sortModel);
+    if (this.configManager.get().sortMode === 'controlled') {
+      this.#emit('sort-request', { field, direction, sortModel, model: sortModel });
+    }
+    this.#render();
+  }
+
+  #getOrderedColumns() {
+    const columns = injectFeatureColumns(
+      this.configManager.getColumns(),
+      this.configManager.get().featureColumns
+    );
+    const order = this.state.columnOrder;
+    let ordered = order.length
+      ? order.map((field) => columns.find((column) => column.field === field)).filter(Boolean)
+      : columns.slice();
+    // filter hidden columns
+    ordered = ordered.filter((col) => col.hidden !== true);
+    if (this.#isGroupingEnabled()) {
+      const groupingOrder = this.#getGroupingOrder();
+      const seen = new Set();
+      const grouped = [];
+      groupingOrder.forEach((field) => {
+        const column = ordered.find((col) => col.field === field);
+        if (column &amp;&amp; !seen.has(field)) {
+          grouped.push(column);
+          seen.add(field);
+        }
+      });
+      ordered = [...grouped, ...ordered.filter((column) => !seen.has(column.field))];
+    }
+    return ordered;
+  }
+
+  #getColumnsByPin() {
+    const orderedColumns = this.#getOrderedColumns();
+    const left = [];
+    const right = [];
+    const center = [];
+    orderedColumns.forEach((column) => {
+      if (column.pinned === 'left') {
+        left.push(column);
+        return;
+      }
+      if (column.pinned === 'right') {
+        right.push(column);
+        return;
+      }
+      center.push(column);
+    });
+    return {
+      left,
+      right,
+      center,
+      ordered: [...left, ...center, ...right]
+    };
+  }
+
+  #getGroupingOrder() {
+    const grouping = this.configManager.get().grouping || {};
+    return Array.isArray(grouping.columns) ? grouping.columns.filter(Boolean) : [];
+  }
+
+  #getGroupingSignature() {
+    const grouping = this.configManager.get().grouping || {};
+    if (!grouping.enabled || !Array.isArray(grouping.columns) || !grouping.columns.length) {
+      return 'disabled';
+    }
+    return grouping.columns.join('|');
+  }
+
+  #handleGroupPanelDrop(event) {
+    const field = event.dataTransfer?.getData('text/plain');
+    if (!field || !this.#isColumnGroupable(field)) {
+      return;
+    }
+    const targetChip = event.target.closest ? event.target.closest('.group-panel-chip') : null;
+    if (targetChip &amp;&amp; targetChip.dataset.field === field) {
+      return;
+    }
+    const current = this.#getGroupingOrder();
+    const reduced = current.filter((col) => col !== field);
+    if (targetChip) {
+      const targetField = targetChip.dataset.field;
+      const targetIndex = reduced.indexOf(targetField);
+      if (targetIndex === -1) {
+        const next = [...reduced, field];
+        this.#emit('group-reorder', { order: next, moved: field, target: targetField, position: 'append' });
+        this.setGroupingColumns(next);
+        return;
+      }
+      reduced.splice(targetIndex, 0, field);
+      this.#emit('group-reorder', { order: reduced, moved: field, target: targetField, position: 'before' });
+      this.setGroupingColumns(reduced);
+      return;
+    }
+    const next = [...reduced, field];
+    this.#emit('group-reorder', { order: next, moved: field, target: null, position: 'append' });
+    this.setGroupingColumns(next);
+  }
+
+  #isColumnGroupable(field) {
+    if (!field) return false;
+    const column = this.configManager.getColumns().find((col) => col.field === field);
+    if (!column) return false;
+    return column.groupable !== false;
+  }
+
+  #getGroupedDisplayRows() {
+    const tree = this.dataController.getGroupTree();
+    if (!Array.isArray(tree) || !tree.length) {
+      return this.dataController.getRows();
+    }
+    const rows = [];
+    const traverse = (nodes) => {
+      nodes.forEach((node) => {
+        if (node.__group) {
+          rows.push({ __group: true, node });
+          if (this.#isGroupExpanded(node.key)) {
+            traverse(node.children || []);
+          }
+        } else if (node.__leaf) {
+          const dataRow = node.row;
+          dataRow.__groupLevel = node.level || 0;
+          rows.push(dataRow);
+        }
+      });
+    };
+    traverse(tree);
+    return rows;
+  }
+
+  #getDisplayRows() {
+    const base = (() => {
+      if (this.#isGroupingEnabled()) {
+        return this.#getGroupedDisplayRows();
+      }
+      if (this.configManager.get().pagination?.enabled === false) {
+        return this.dataController.getRows();
+      }
+      return this.paginationController.mode === 'managed'
+        ? this.paginationController.getPageRows()
+        : this.dataController.getRows();
+    })();
+    const detail = this.configManager.get().detail || {};
+    if (!detail.enabled) return base;
+    return this.#augmentWithDetailRows(base);
+  }
+
+  #augmentWithDetailRows(rows) {
+    const result = [];
+    rows.forEach((r) => {
+      result.push(r);
+      if (r &amp;&amp; !r.__group) {
+        const key = this.selectionController.getKey(r);
+        if (this.state.detailOpen.has(key)) {
+          result.push({ __detail: true, key, parentRow: r });
+        }
+      }
+    });
+    return result;
+  }
+
+  #handleResizeMove(event) {
+    if (!this.resizing) return;
+    const delta = event.clientX - this.resizing.startX;
+    const width = Math.max(60, this.resizing.startWidth + delta);
+    this.resizing.column.width = width;
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+  }
+
+  #handleResizeEnd() {
+    if (!this.resizing) return;
+    window.removeEventListener('mousemove', this.boundResizeMove);
+    window.removeEventListener('mouseup', this.boundResizeEnd);
+    this.resizing = null;
+    this.columnDragLocked = false;
+    const columns = this.configManager.getColumns();
+    this.updateColumns(columns);
+    this.#emit('column-resize', { columns });
+  }
+
+  #bindResizeHandle(cell, column) {
+    const handle = cell.querySelector('.resize-handle');
+    handle.addEventListener('mousedown', (event) => {
+      event.stopPropagation();
+      this.columnDragLocked = true;
+      this.resizing = { column, startX: event.clientX, startWidth: column.width || cell.offsetWidth };
+      this.boundResizeMove = this.boundResizeMove || this.#handleResizeMove.bind(this);
+      this.boundResizeEnd = this.boundResizeEnd || this.#handleResizeEnd.bind(this);
+      window.addEventListener('mousemove', this.boundResizeMove);
+      window.addEventListener('mouseup', this.boundResizeEnd);
+    });
+  }
+
+  #bindColumnDrag(cell) {
+    cell.addEventListener('dragstart', (event) => {
+      if (this.resizing || this.columnDragLocked) {
+        event.preventDefault();
+        return;
+      }
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'copyMove';
+      }
+      event.dataTransfer.setData('text/plain', cell.dataset.field);
+      cell.classList.add('dragging');
+    });
+    cell.addEventListener('dragend', () => {
+      cell.classList.remove('dragging');
+    });
+    cell.addEventListener('dragover', (event) => {
+      event.preventDefault();
+    });
+    cell.addEventListener('drop', (event) => {
+      event.preventDefault();
+      const sourceField = event.dataTransfer.getData('text/plain');
+      const targetField = cell.dataset.field;
+      this.#reorderColumns(sourceField, targetField);
+    });
+  }
+
+  #reorderColumns(sourceField, targetField) {
+    const order = [...this.state.columnOrder];
+    const fromIndex = order.indexOf(sourceField);
+    const toIndex = order.indexOf(targetField);
+    if (fromIndex === -1 || toIndex === -1) return;
+    order.splice(fromIndex, 1);
+    order.splice(toIndex, 0, sourceField);
+    this.state.columnOrder = order.slice();
+    const columns = this.configManager.getColumns().map((column) => ({ ...column }));
+    const sourceColumn = columns.find((column) => column.field === sourceField);
+    const targetColumn = columns.find((column) => column.field === targetField);
+    if (sourceColumn &amp;&amp; targetColumn) {
+      const targetZone = targetColumn.pinned || null;
+      const currentZone = sourceColumn.pinned || null;
+      const pinAllowed = this.#isColumnPinningAllowed(sourceColumn);
+      const zoneAllowed = !targetZone || this.#isPinDirectionAllowed(targetZone);
+      const nextZone = pinAllowed &amp;&amp; zoneAllowed ? targetZone : currentZone;
+      sourceColumn.pinned = nextZone || undefined;
+    }
+    const map = new Map(columns.map((col) => [col.field, col]));
+    const reorderedColumns = order.map((field) => map.get(field)).filter(Boolean);
+    this.updateColumns(reorderedColumns);
+    this.#renderHeader();
+    this.#applyPinnedOffsets();
+    this.#paintRows();
+    this.#emit('column-order-change', { columns: this.configManager.getColumns() });
+  }
+
+  #updateSingleColumn(field, updates = {}) {
+    const columns = this.configManager.getColumns().map((column) =>
+      column.field === field ? { ...column, ...updates } : column
+    );
+    this.updateColumns(columns);
+  }
+
+  #safeJsonParse(value) {
+    try {
+      return JSON.parse(value);
+    } catch (error) {
+      this.logger.error('JSON invalide fourni au composant', { value, error });
+      return null;
+    }
+  }
+
+  #emit(name, detail = {}) {
+    this.dispatchEvent(new CustomEvent(name, {
+      detail,
+      bubbles: false,
+      composed: false
+    }));
+  }
+}
+
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a>
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

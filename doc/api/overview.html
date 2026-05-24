@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="api/overview">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Reference of the main public methods on <code>&lt;core-grid&gt;</code>. For exhaustive signatures and
+  parameter types, see the <a href="../reference/jsdoc.html">JSDoc HTML</a> generated from source.
+</p>
+
+<h2>Configuration</h2>
+<table class="doc-table">
+<tr><th>Method</th><th>Description</th></tr>
+<tr><td><code>setConfig(config)</code></td><td>Replace the entire configuration</td></tr>
+<tr><td><code>updateConfig(partial)</code></td><td>Incremental merge</td></tr>
+<tr><td><code>setData(rows, { controlled? })</code></td><td>Replace row data</td></tr>
+<tr><td><code>appendRows(rows, { controlled? })</code></td><td>Append rows (infinite scroll)</td></tr>
+<tr><td><code>setColumns(columns)</code></td><td>Replace column definitions</td></tr>
+<tr><td><code>updateColumns(columns)</code></td><td>Partial column updates</td></tr>
+</table>
+
+<h2>Sort &amp; filters</h2>
+<table class="doc-table">
+<tr><td><code>setSortModel(model)</code> / <code>getSortModel()</code></td><td>Multi-column sort model</td></tr>
+<tr><td><code>setFilterModel(model)</code> / <code>getFilterModel()</code></td><td>Active filters (incl. multi-select <code>operator: 'in'</code>)</td></tr>
+<tr><td><code>clearFilter(field)</code> / <code>clearAllFilters()</code></td><td>Clear filters</td></tr>
+</table>
+
+<h2>Selection, clipboard &amp; export</h2>
+<table class="doc-table">
+<tr><td><code>selectAllRows()</code> / <code>clearSelection()</code></td><td>Global selection</td></tr>
+<tr><td><code>getSelectedKeys()</code></td><td>Selected row keys</td></tr>
+<tr><td><code>export({ type, scope })</code></td><td>CSV or XLS download</td></tr>
+<tr><td colspan="2"><em>Clipboard: Ctrl/Cmd+C/V when <code>clipboard.enabled</code> — see <a href="../features/clipboard.html">Clipboard page</a></em></td></tr>
+</table>
+
+<h2>Grouping &amp; detail</h2>
+<table class="doc-table">
+<tr><td><code>setGroupingColumns(cols)</code></td><td>Enable grouping levels</td></tr>
+<tr><td><code>expandAllGroups()</code> / <code>collapseAllGroups()</code></td><td>Group expansion</td></tr>
+<tr><td><code>openRowDetail(key)</code> / <code>toggleRowDetail(key)</code></td><td>Master/detail rows</td></tr>
+</table>
+
+<h2>Theme &amp; state</h2>
+<table class="doc-table">
+<tr><td><code>setThemePreset('light'|'dark'|'bnp')</code></td><td>Visual preset</td></tr>
+<tr><td><code>setTheme(tokens)</code></td><td>CSS variables <code>--core-grid-*</code></td></tr>
+<tr><td><code>setLanguage(locale)</code> / <code>setLabels(obj)</code></td><td>i18n overrides</td></tr>
+<tr><td><code>getState()</code> / <code>setState(state)</code></td><td>Full snapshot restore</td></tr>
+</table>
+
+<h2>Editing</h2>
+<table class="doc-table">
+<tr><td><code>registerEditor(type, fn)</code></td><td>Custom cell editor</td></tr>
+<tr><td><code>undoEdit()</code> / <code>redoEdit()</code></td><td>Managed edit history</td></tr>
+<tr><td><code>repaint()</code></td><td>Repaint visible rows</td></tr>
+</table>
+
+<p>See also the <a href="events.html">events catalogue</a> and <a href="../reference/jsdoc.html">JSDoc HTML</a>.</p>
+<p class="doc-demo-hint">Demo grid — 200 rows, 17 columns.</p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid } from '../assets/js/doc-common.js';
+initDocPage({ title: 'API overview', page: 'api/overview' });
+mountGrid('demo');
+</script>
+</body></html>

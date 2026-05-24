@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/pinning">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Pinned columns stay visible while the centre section scrolls horizontally — essential when identifiers
+  (symbol, ISIN) must remain on screen. MyGRID supports left and right pinning, drag-and-drop reordering,
+  context menus, and column resize handles on header cells.
+</p>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Symbol is pinned left by default. Scroll horizontally to see central columns move while Symbol stays fixed.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, sampleColumns, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Pinning & sizing', page: 'features/pinning' });
+const grid = mountGrid('demo', {
+  columns: sampleColumns().map((c) => (c.field === 'symbol' ? { ...c, pinned: 'left' } : c))
+});
+renderDemoActions([
+  { label: 'Pin Name (left)', onClick: () => { grid.pinColumn('name', 'left'); return "pinColumn('name', 'left')"; } },
+  { label: 'Pin Rating (right)', onClick: () => { grid.pinColumn('rating', 'right'); return "pinColumn('rating', 'right')"; } },
+  { label: 'Unpin Symbol', onClick: () => { grid.unpinColumn('symbol'); return "unpinColumn('symbol')"; } },
+  { label: 'Price width 200px', onClick: () => { grid.setColumnWidth('price', 200); return "setColumnWidth('price', 200)"; } },
+  { label: 'Reset pinning', onClick: () => {
+    grid.unpinColumn('name'); grid.unpinColumn('rating');
+    grid.pinColumn('symbol', 'left');
+    return 'Symbol only on the left';
+  }}
+]);
+setDemoStatus('200 rows · symbol pinned left · scroll horizontally for Analyst, 52w…');
+renderCodeBlocks(`columns: [{ field: 'symbol', pinned: 'left' }],
+columnPinning: { enabled: true, allowedPositions: 'both' }`, `grid.pinColumn('name', 'left');
+grid.unpinColumn('symbol');
+grid.setColumnWidth('price', 180);`);
+</script>
+</body></html>

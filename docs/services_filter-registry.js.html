@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: services/filter-registry.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: services/filter-registry.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import { createElement } from '../filters/helpers/element.js';
+import { addFilterCloseButton } from '../filters/helpers/close-button.js';
+import { registerNumericRangeFilter } from '../filters/range-number.js';
+import { registerDateRangeFilter } from '../filters/range-date.js';
+import { registerOptionsFilter } from '../filters/options-filter.js';
+import { registerMultiSelectFilter } from '../filters/multi-select.js';
+import { registerSimpleMultiSelectFilter } from '../filters/simple-multi-select.js';
+
+const toNumber = (value) => {
+  const number = Number(value);
+  return Number.isNaN(number) ? null : number;
+};
+
+const toTimestamp = (value) => {
+  if (!value) return null;
+  const date = new Date(value);
+  const time = date.getTime();
+  return Number.isNaN(time) ? null : time;
+};
+
+/**
+ * Registry of filter renderers (UI).
+ * - `register(type, renderer)` to register a custom renderer
+ * - `get(type)` to retrieve a renderer (fallback to `text`)
+ */
+export class FilterRendererRegistry {
+  constructor() {
+    this.renderers = new Map();
+    this.defaultType = 'text';
+  }
+
+  /**
+   * Registers a filter renderer.
+   * @param {string} type
+   * @param {(ctx: object) => HTMLElement} renderer
+   */
+  register(type, renderer) {
+    if (typeof renderer !== 'function') {
+      throw new Error('Filter renderer must be a function');
+    }
+    this.renderers.set(type, renderer);
+  }
+
+  /**
+   * Gets a filter renderer for `type` (fallback to `text`).
+   * @param {string} type
+   * @returns {(ctx: object) => HTMLElement}
+   */
+  get(type) {
+    return this.renderers.get(type) || this.renderers.get(this.defaultType);
+  }
+}
+
+/**
+ * Registry of filter operators (logic).
+ * `evaluate(name, payload)` applies the operator.
+ */
+export class FilterOperatorRegistry {
+  constructor() {
+    this.operators = new Map();
+    this.register('contains', ({ value, filterValue }) => String(value ?? '').toLowerCase().includes(String(filterValue ?? '').toLowerCase()));
+    this.register('equals', ({ value, filterValue }) => value === filterValue);
+    this.register('greaterThan', ({ value, filterValue }) => Number(value) > Number(filterValue));
+    this.register('lessThan', ({ value, filterValue }) => Number(value) &lt; Number(filterValue));
+    this.register('between', ({ value, filterValue }) => {
+      if (value === undefined || value === null) return false;
+      const number = toNumber(value);
+      if (number === null) return false;
+      const min = filterValue?.min ?? null;
+      const max = filterValue?.max ?? null;
+      if (min !== null &amp;&amp; number &lt; Number(min)) return false;
+      if (max !== null &amp;&amp; number > Number(max)) return false;
+      return true;
+    });
+    this.register('dateBetween', ({ value, filterValue }) => {
+      if (!value) return false;
+      const ts = toTimestamp(value);
+      if (ts === null) return false;
+      const from = toTimestamp(filterValue?.from);
+      const to = toTimestamp(filterValue?.to);
+      if (from !== null &amp;&amp; ts &lt; from) return false;
+      if (to !== null &amp;&amp; ts > to) return false;
+      return true;
+    });
+    this.register('in', ({ value, filterValue }) => {
+      const list = Array.isArray(filterValue) ? filterValue : [];
+      if (!list.length) return false;
+      return list.some((item) => String(item) === String(value));
+    });
+  }
+
+  /**
+   * Registers a filter operator.
+   * @param {string} name
+   * @param {(payload: { value:any, filterValue:any, row?:object, field?:string, filter?:object }) => boolean} handler
+   */
+  register(name, handler) {
+    if (typeof handler !== 'function') {
+      throw new Error('Filter operator must be a function');
+    }
+    this.operators.set(name, handler);
+  }
+
+  /**
+   * Evaluates an operator on the provided payload.
+   * @param {string} name
+   * @param {object} payload
+   * @returns {boolean}
+   */
+  evaluate(name, payload) {
+    const handler = this.operators.get(name || 'contains');
+    if (!handler) {
+      return true;
+    }
+    try {
+      return handler(payload);
+    } catch {
+      return true;
+    }
+  }
+}
+
+/**
+ * Registers default filter renderers (text, ranges, options, multi).
+ * @param {FilterRendererRegistry} registry
+ */
+export const registerDefaultFilterRenderers = (registry) => {
+  registry.register('text', ({ column, currentValue, params = {}, apply, close, clear, labels = {} }) => {
+    const wrapper = createElement('div', 'filter-popover filter-text');
+    const closeLabel = labels.filter?.closeButton || labels.filter?.close || 'Close';
+    addFilterCloseButton(wrapper, () => close(), closeLabel);
+    const title = createElement('div', 'filter-title', {
+      text: `${labels.filter?.title || 'Filter'}: ${column.headerName || column.field}`
+    });
+    const input = createElement('input', 'filter-input', {
+      type: params.inputType || 'text',
+      placeholder: params.placeholder || column.headerName || column.field,
+      value: currentValue?.value ?? ''
+    });
+    const actions = createElement('div', 'filter-actions');
+    const applyChange = () => {
+      apply({
+        value: input.value,
+        operator: params.operator || 'contains',
+        type: column.filterType || 'text'
+      });
+    };
+    const closeIfNeeded = (fn) => {
+      fn();
+      close();
+    };
+    const clearBtn = createElement('button', null, { type: 'button', text: labels.filter?.clear || 'Clear' });
+    clearBtn.addEventListener('click', () => {
+      input.value = '';
+      closeIfNeeded(() => {
+        apply({
+          value: '',
+          operator: params.operator || 'contains',
+          type: column.filterType || 'text'
+        });
+        clear();
+      });
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        closeIfNeeded(applyChange);
+      }
+      if (event.key === 'Escape') {
+        close();
+      }
+    });
+    const applyBtn = createElement('button', null, { type: 'button', text: labels.filter?.apply || 'Apply' });
+    applyBtn.addEventListener('click', () => {
+      closeIfNeeded(applyChange);
+    });
+    actions.append(clearBtn, applyBtn);
+    wrapper.append(title, input, actions);
+    setTimeout(() => input.focus(), 0);
+    return wrapper;
+  });
+  registerNumericRangeFilter(registry);
+  registerDateRangeFilter(registry);
+  registerOptionsFilter(registry);
+  registerMultiSelectFilter(registry);
+  registerSimpleMultiSelectFilter(registry);
+};
+
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a>
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

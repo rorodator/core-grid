@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script type="importmap">
+    { "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }
+  </script>
+</head>
+<body data-page="getting-started">
+  <div class="doc-shell">
+    <aside class="doc-sidebar" id="sidebar"></aside>
+    <div class="doc-main">
+      <header class="doc-header" id="header"></header>
+      <article class="doc-content">
+        <p class="doc-lead">
+          Integrate MyGRID in three steps: build the bundle, load the Custom Element as an ES module,
+          and call <code>setConfig</code> with columns and data. No React or Vue dependency — the grid
+          runs wherever Web Components are supported.
+        </p>
+
+        <h2>1. Build</h2>
+        <p>Install dependencies, compile the grid, and copy the bundle into the documentation assets folder.</p>
+        <div class="doc-code"><div class="doc-code-header">Terminal</div><pre>npm install
+npm run build
+npm run doc:prepare   # copies dist/core-grid.js → doc/assets/vendor/</pre></div>
+
+        <h2>2. Minimal HTML</h2>
+        <p>The grid depends on the <code>xlsx</code> package for Excel export — declare it in an import map, then load <code>core-grid.js</code>.</p>
+        <div class="doc-code"><div class="doc-code-header">index.html</div><pre>&lt;script type="importmap"&gt;
+  { "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }
+&lt;/script&gt;
+&lt;script type="module" src="./assets/vendor/core-grid.js"&gt;&lt;/script&gt;
+&lt;core-grid id="grid"&gt;&lt;/core-grid&gt;
+&lt;script type="module"&gt;
+  const grid = document.getElementById('grid');
+  grid.setConfig({
+    columns: [
+      { field: 'symbol', headerName: 'Symbol' },
+      { field: 'price', headerName: 'Price' }
+    ],
+    data: [{ symbol: 'ABC', price: 12.34 }]
+  });
+&lt;/script&gt;</pre></div>
+
+        <h2>3. Live demo</h2>
+        <p class="doc-demo-hint">200 rows by default — vertical virtual scroll. 17 columns for horizontal scroll. Toggle pagination below.</p>
+        <div id="demo-actions" class="doc-demo-bar"></div>
+        <p id="demo-status" class="doc-demo-status"></p>
+        <div class="doc-playground"><core-grid id="demo-grid"></core-grid></div>
+        <div id="code-blocks"></div>
+
+        <h2>Serve the documentation</h2>
+        <div class="doc-code"><div class="doc-code-header">Terminal</div><pre>npm run doc:serve
+# Open http://localhost:4173</pre></div>
+
+        <div class="doc-footer"><a href="index.html">← Home</a></div>
+      </article>
+    </div>
+  </div>
+  <script type="module">
+    import './assets/vendor/core-grid.js';
+    import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from './assets/js/doc-common.js';
+    initDocPage({ title: 'Getting started', page: 'getting-started' });
+    const grid = mountGrid('demo-grid');
+    renderDemoActions([
+      { label: 'Pagination 20/page', onClick: () => {
+        grid.updateConfig({ pagination: { enabled: true, page: 1, pageSize: 20, totalRows: 200 } });
+        grid.enablePagination();
+        return 'Pagination enabled — pager visible at the bottom';
+      }},
+      { label: 'Virtual scroll', onClick: () => { grid.disablePagination(); return '200 scrollable rows'; } }
+    ]);
+    setDemoStatus('200 rows · setConfig via mountGrid()');
+    renderCodeBlocks(
+      `grid.setConfig({
+  columns: [
+    { field: 'symbol', headerName: 'Symbol' },
+    { field: 'price', headerName: 'Price', formatter: ({ value }) => '€' + value.toFixed(2) }
+  ],
+  data: rows,
+  pagination: { page: 1, pageSize: 10 }
+});`,
+      `grid.updateConfig({ pagination: { pageSize: 25 } });
+grid.setData(newRows);
+grid.setColumns(updatedColumns);`
+    );
+  </script>
+</body>
+</html>

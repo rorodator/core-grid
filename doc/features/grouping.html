@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/grouping">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Group rows by one or more columns to build hierarchical views — for example sector → symbol.
+  Each group row can show aggregates (sum, avg, min, max) and expand/collapse to reveal leaf rows.
+  Grouped data can also be exported as a dedicated scope.
+</p>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Grouped by sector by default. Expand groups or change levels via API buttons.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground tall"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Grouping & aggregates', page: 'features/grouping' });
+const grid = mountGrid('demo', {
+  grouping: { enabled: true, columns: ['sector'], aggregations: { volume: 'sum', price: 'avg' } },
+  toolbar: { visible: true }
+});
+renderDemoActions([
+  { label: 'Group by sector', onClick: () => { grid.setGroupingColumns(['sector']); return "setGroupingColumns(['sector'])"; } },
+  { label: 'Sector + symbol', onClick: () => { grid.setGroupingColumns(['sector', 'symbol']); return '2 grouping levels'; } },
+  { label: 'Disable grouping', onClick: () => { grid.setGroupingColumns([]); return 'Flat view (200 rows)'; } },
+  { label: 'Expand all', onClick: () => { grid.expandAllGroups(); return 'expandAllGroups()'; } },
+  { label: 'Collapse all', onClick: () => { grid.collapseAllGroups(); return 'collapseAllGroups()'; } }
+]);
+setDemoStatus('200 rows · aggregates volume=sum, price=avg');
+renderCodeBlocks(`grouping: {
+  enabled: true, columns: ['sector'],
+  aggregations: { volume: 'sum', price: 'avg' }
+}`, `grid.setGroupingColumns(['sector', 'symbol']);
+grid.expandAllGroups();
+grid.export({ type: 'csv', scope: 'grouped' });`);
+</script>
+</body></html>

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: controllers/pagination-controller.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: controllers/pagination-controller.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * Controls pagination in "managed" mode.
+ * Emits events via `dispatch` for controlled workflows.
+ */
+export class PaginationController {
+  /**
+   * @param {{ configManager: any, dataController: any, logger: any, dispatch: Function }} deps
+   */
+  constructor({ configManager, dataController, logger, dispatch }) {
+    this.configManager = configManager;
+    this.dataController = dataController;
+    this.logger = logger;
+    this.dispatch = dispatch;
+  }
+
+  get mode() {
+    return this.configManager.get().paginationMode || 'managed';
+  }
+
+  get pagination() {
+    return this.configManager.get().pagination;
+  }
+
+  /**
+   * Moves to a page (1-based). In controlled mode, emits a request.
+   * @param {number} page
+   */
+  setPage(page) {
+    if (this.pagination.enabled === false) {
+      return;
+    }
+    const config = this.configManager.get();
+    if (this.mode === 'controlled') {
+      this.dispatch('page-request', { page, pageSize: config.pagination.pageSize });
+      return;
+    }
+    const maxPage = this.#getMaxPage();
+    const nextPage = Math.min(Math.max(1, page), maxPage);
+    this.configManager.update({
+      pagination: { ...config.pagination, page: nextPage }
+    });
+    this.dispatch('page-changed', this.pagination);
+  }
+
+  /**
+   * Sets page size. In controlled mode, emits a request.
+   * @param {number} pageSize
+   */
+  setPageSize(pageSize) {
+    if (this.pagination.enabled === false) {
+      return;
+    }
+    const config = this.configManager.get();
+    if (this.mode === 'controlled') {
+      this.dispatch('page-size-request', { pageSize });
+      return;
+    }
+    this.configManager.update({
+      pagination: { ...config.pagination, pageSize, page: 1 }
+    });
+    this.dispatch('page-changed', this.pagination);
+  }
+
+  /** Returns the current page rows (managed mode) or all rows if disabled. */
+  getPageRows() {
+    const pagination = this.pagination;
+    if (pagination.enabled === false) {
+      return this.dataController.getRows();
+    }
+    const { page, pageSize } = pagination;
+    return this.dataController.getPage(page, pageSize);
+  }
+
+  /** Returns current pagination stats. */
+  getStats() {
+    const pagination = this.pagination;
+    if (pagination.enabled === false) {
+      const totalRows = this.#getTotalRows();
+      return {
+        page: 1,
+        pageSize: totalRows,
+        totalRows,
+        maxPage: 1,
+        enabled: false
+      };
+    }
+    const totalRows = this.#getTotalRows();
+    const maxPage = this.#getMaxPage();
+    return {
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      totalRows,
+      maxPage,
+      enabled: pagination.enabled !== false
+    };
+  }
+
+  #getTotalRows() {
+    const config = this.configManager.get();
+    const pagination = config.pagination || {};
+    if (typeof pagination.totalRows === 'number' &amp;&amp; pagination.totalRows >= 0) {
+      return pagination.totalRows;
+    }
+    if (this.mode === 'managed' &amp;&amp; typeof this.dataController.getRows === 'function') {
+      return this.dataController.getRows().length;
+    }
+    return 0;
+  }
+
+  #getMaxPage() {
+    const config = this.configManager.get();
+    const pageSize = config.pagination?.pageSize || 1;
+    const totalRows = this.#getTotalRows();
+    const computed = Math.ceil((totalRows || 0) / pageSize);
+    return Math.max(1, computed || 1);
+  }
+}
+
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a>
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

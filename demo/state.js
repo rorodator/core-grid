@@ -34,6 +34,26 @@ const generateRows = (size = 2500) => {
 
 const data = generateRows(5000);
 
+// Light theme tokens
+const lightTheme = {
+  '--core-grid-bg': '#fafafa',
+  '--core-grid-header-bg': '#e1e5ec',
+  '--core-grid-header-color': '#0d1117',
+  '--core-grid-row-bg': '#ffffff',
+  '--core-grid-row-alt-bg': '#f3f4f6',
+  '--core-grid-border-color': '#d0d7e3',
+  '--core-grid-accent': '#2563eb',
+  '--core-grid-row-hover-bg': '#e8ecf5',
+  '--core-grid-row-selected-bg': '#dbeafe',
+  '--core-grid-pin-color': '#2563eb',
+  '--core-grid-filter-bg': '#ffffff',
+  '--core-grid-filter-color': '#0d1117',
+  '--core-grid-filter-border': '#cbd5f5',
+  '--core-grid-pin-popover-bg': '#ffffff',
+  '--core-grid-pin-popover-color': '#0d1117',
+  '--core-grid-pin-popover-border': '#d0d7e3'
+};
+
 const columns = [
   { field: 'symbol', headerName: 'Symbole', width: 120, pinned: 'left', filterable: true, enablePinning: false },
   { field: 'name', headerName: 'Nom', width: 220, filterable: true },
@@ -41,10 +61,8 @@ const columns = [
   { field: 'country', headerName: 'Pays', width: 140, filterable: true, filterType: 'multi-checkbox', filterParams: { options: countries } },
   { field: 'currency', headerName: 'Devise', width: 120, filterable: true, filterType: 'options', filterParams: { options: currencies } },
   { field: 'price', headerName: 'Prix', formatter: ({ value }) => {
-    // Afficher vide si la cellule est vide (ex: après un "couper")
-    if (value === '' || value === null || value === undefined) return '';
     const n = Number(value);
-    return Number.isFinite(n) ? `€${n.toFixed(2)}` : '';
+    return Number.isFinite(n) ? `€${n.toFixed(2)}` : '€—';
   }, filterable: true, filterType: 'number-range' },
   { field: 'change', headerName: 'Variation', formatter: ({ value }) => {
     const n = Number(value);
@@ -65,13 +83,6 @@ const __applyInitialConfig = () => {
   grid.setConfig({
     columns,
     data,
-    state: {
-      persist: true,
-      key: 'demo:grid-state',
-      debounceMs: 300,
-      include: ['columns','sorting','filters','grouping','detail','pagination','selection'],
-      storage: 'local'
-    },
     selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
     pagination: { page: 1, pageSize: 50, totalRows: data.length },
     locale: 'fr',
@@ -79,8 +90,8 @@ const __applyInitialConfig = () => {
     toolbar: { visible: false },
     diagnostics: { visible: true }
   });
-  // Charger l'état si disponible
-  grid.loadState?.({ key: 'demo:grid-state' });
+  // Apply light theme
+  grid.setTheme(lightTheme);
 };
 if (typeof grid.setConfig === 'function') {
   __applyInitialConfig();
@@ -104,13 +115,21 @@ grid.addEventListener('group-expandedkeys-change', refreshState);
 grid.addEventListener('detail-openkeys-change', refreshState);
 
 saveBtn.addEventListener('click', () => {
-  grid.saveState?.({ key: STORAGE_KEY });
-  alert('État sauvegardé');
+  try {
+    const s = grid.getState?.();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    alert('État sauvegardé');
+  } catch {}
 });
 
 loadBtn.addEventListener('click', () => {
-  grid.loadState?.({ key: STORAGE_KEY });
-  setTimeout(refreshState, 0);
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    grid.setState?.(s);
+    refreshState();
+  } catch {}
 });
 
 resetBtn.addEventListener('click', () => {
@@ -126,74 +145,6 @@ showAllBtn.addEventListener('click', () => {
   grid.repaint?.();
   refreshState();
 });
-
-// A11y helpers
-(() => {
-  const focusBtn = document.getElementById('a11y-focus');
-  const focusVisibleBtn = document.getElementById('a11y-focus-visible');
-  const ariaLogBtn = document.getElementById('a11y-aria-log');
-  if (focusBtn) {
-    focusBtn.addEventListener('click', () => {
-      const root = grid.shadowRoot;
-      if (!root) return;
-      // Prefer the first data cell (skip selection col) if available
-      const dataCell = root.querySelector('.grid-rows .grid-row [data-colindex="2"]');
-      // Fallbacks: selection checkbox → first cell → row
-      const selCheckbox = root.querySelector('.grid-rows .grid-row .selection-checkbox');
-      const firstCell = root.querySelector('.grid-rows .grid-row [data-colindex="1"]');
-      const firstRow = root.querySelector('.grid-rows .grid-row');
-      const target = dataCell || selCheckbox || firstCell || firstRow;
-      if (!target) return;
-      target.focus?.();
-      target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    });
-  }
-  if (focusVisibleBtn) {
-    const STYLE_ID = 'a11y-focus-style';
-    const setLabel = (on) => { try { focusVisibleBtn.textContent = on ? 'Focus visible: ON' : 'Focus visible: OFF'; } catch {} };
-    setLabel(!!grid.shadowRoot?.getElementById?.(STYLE_ID));
-    focusVisibleBtn.addEventListener('click', () => {
-      const existing = grid.shadowRoot?.getElementById?.(STYLE_ID);
-      if (existing) {
-        existing.remove();
-        setLabel(false);
-        return;
-      }
-      const style = document.createElement('style');
-      style.id = STYLE_ID;
-      style.textContent = `
-        .grid-row:focus, .grid-cell:focus {
-          outline: 2px solid var(--core-grid-accent) !important;
-          outline-offset: -1px;
-        }
-      `;
-      grid.shadowRoot?.appendChild(style);
-      setLabel(true);
-    });
-  }
-  if (ariaLogBtn) {
-    ariaLogBtn.addEventListener('click', () => {
-      const rows = grid.shadowRoot?.querySelector('.grid-rows');
-      const meta = {
-        role: rows?.getAttribute('role'),
-        colCount: rows?.getAttribute('aria-colcount'),
-        rowCount: rows?.getAttribute('aria-rowcount')
-      };
-      const firstRow = grid.shadowRoot?.querySelector('.grid-row');
-      const sample = firstRow
-        ? {
-            rowRole: firstRow.getAttribute('role'),
-            rowIndex: firstRow.getAttribute('aria-rowindex'),
-            level: firstRow.getAttribute('aria-level'),
-            expanded: firstRow.getAttribute('aria-expanded')
-          }
-        : null;
-      // eslint-disable-next-line no-console
-      console.log('[A11y]', meta, sample);
-      alert('Voir la console (A11y)');
-    });
-  }
-})();
 
 window.grid = grid;
 
@@ -216,15 +167,4 @@ window.grid = grid;
   container.appendChild(btnApiDemo);
 })();
 
-// Désactiver Ctrl/Cmd+Z/Y quand on clique hors de la grille; réactiver quand la grille reprend le focus
-(() => {
-  const enableHotkeys = (on) => grid.setUndoHotkeys?.(!!on);
-  document.addEventListener('mousedown', (e) => {
-    const root = grid.shadowRoot;
-    const inside = root && e.composedPath().some((n) => n === grid || (n instanceof Node && root.contains(n)));
-    enableHotkeys(inside);
-  }, true);
-  // Réactive automatiquement quand un élément de la grille prend le focus
-  grid.shadowRoot?.addEventListener('focusin', () => enableHotkeys(true), true);
-})();
 

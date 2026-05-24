@@ -73,4 +73,18 @@
  * @property {object} [meta]
  */
 
+/**
+ * @typedef {Object} SortModelEntry
+ * @property {string} field
+ * @property {'asc'|'desc'} [direction]
+ */
+
+/**
+ * @typedef {Object} SortRequestEventPayload
+ * @property {string} field - Column field that was clicked
+ * @property {'asc'|'desc'|null} direction - Next direction for that column (null = removed)
+ * @property {SortModelEntry[]} sortModel - Full multi-column sort model after the click
+ * @property {SortModelEntry[]} model - Alias of `sortModel` (filter-request parity)
+ */
+
 

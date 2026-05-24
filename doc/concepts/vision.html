@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="concepts/vision">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  MyGRID targets an <strong>autonomous</strong>, <strong>high-performance</strong> data grid oriented
+  toward financial and portfolio applications — without tying you to a specific UI framework.
+</p>
+
+<h2>Product goals</h2>
+<ul>
+  <li><span class="doc-tag">Custom Element</span> Embed in React, Vue, Angular, or plain HTML.</li>
+  <li><span class="doc-tag">Virtualization</span> Render tens or hundreds of thousands of client-side rows.</li>
+  <li><span class="doc-tag">Export</span> CSV/XLS with multiple scopes including grouping and selection.</li>
+  <li><span class="doc-tag">Server-ready</span> Controlled modes for backend-driven sort, filter, and pagination.</li>
+  <li><span class="doc-tag">Extensible</span> Pluggable filters, editors, and cell renderers.</li>
+</ul>
+
+<h2>What makes the approach different</h2>
+<p>
+  Rather than a heavy ecosystem, we consolidated recurring desk requirements — pinning, grouping,
+  master/detail, clipboard, state persistence — into a <strong>focused monolith</strong> (~4000 lines of UI)
+  backed by modular services (virtual scroll, export, filter registry).
+</p>
+
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<p class="doc-demo-hint">200 rows · toolbar and diagnostics enabled.</p>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Vision & goals', page: 'concepts/vision' });
+mountGrid('demo', { toolbar: { visible: true }, diagnostics: { visible: true } });
+renderCodeBlocks(
+`grid.setConfig({
+  toolbar: { visible: true },
+  diagnostics: { visible: true },
+  columns, data
+});`,
+`grid.showToolbar();
+grid.updateConfig({ diagnostics: { visible: false } });
+grid.hideToolbar();`
+);
+</script>
+</body></html>

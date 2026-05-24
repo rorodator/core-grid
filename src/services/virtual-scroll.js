@@ -17,13 +17,19 @@ export const computeVirtualRange = ({
 };
 
 /**
- * Returns the CSS style to offset the virtual container.
+ * Returns inline styles to offset the virtual row container vertically.
+ * Uses padding (not transform) so horizontal sticky pinned columns keep working.
+ * @param {number} offsetY
+ * @returns {string}
+ */
+export const getOffsetStyle = (offsetY) => `padding-top: ${offsetY}px; transform: none;`;
+
+/**
+ * @deprecated Use getOffsetStyle(offsetY) with a precomputed offsetY.
  * @param {number} startIndex
  * @param {number} rowHeight
  * @returns {string}
  */
-export const getOffsetStyle = (startIndex, rowHeight) => {
-  const translateY = startIndex * rowHeight;
-  return `transform: translateY(${translateY}px);`;
-};
+export const getOffsetStyleFromIndex = (startIndex, rowHeight) =>
+  getOffsetStyle(startIndex * rowHeight);
 

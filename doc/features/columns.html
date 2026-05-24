@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/columns">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Columns are defined declaratively: field binding, formatters, widths, pinning, filters, and edit flags.
+  MyGRID also supports <strong>feature columns</strong> (row numbers) and <strong>frozen rows</strong> that stay
+  visible while scrolling — common patterns in trading and portfolio screens.
+</p>
+
+<h2>Feature columns &amp; frozen rows</h2>
+<p>
+  <code>featureColumns.rowNumbers</code> injects a pinned “#” column.
+  <code>frozenRows: { top: 1 }</code> keeps the first data row fixed directly under the header,
+  synced horizontally with the scroll body.
+</p>
+<p>
+  By default, doc demos use <code>columnAutoResize: false</code> so all 17 columns remain visible
+  with horizontal scroll — closer to a real desk layout than stretching columns to fit.
+</p>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">17 fixed-width columns → horizontal scroll. 200 rows → vertical virtual scroll.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Columns & formatting', page: 'features/columns' });
+const grid = mountGrid('demo', {
+  featureColumns: { rowNumbers: { enabled: true, pinned: 'left' } },
+  frozenRows: { top: 1 }
+});
+renderDemoActions([
+  { label: 'Row numbers ON', onClick: () => { grid.updateConfig({ featureColumns: { rowNumbers: { enabled: true, pinned: 'left' } } }); return 'Row # column visible'; } },
+  { label: 'Row numbers OFF', onClick: () => { grid.updateConfig({ featureColumns: { rowNumbers: { enabled: false } } }); return 'Row # column hidden'; } },
+  { label: 'Freeze 1 row', onClick: () => { grid.updateConfig({ frozenRows: { top: 1 } }); return 'frozenRows.top = 1'; } },
+  { label: 'Freeze 0 rows', onClick: () => { grid.updateConfig({ frozenRows: { top: 0 } }); return 'Frozen rows disabled'; } },
+  { label: 'Auto-resize OFF', onClick: () => { grid.updateConfig({ columnAutoResize: false }); return 'Horizontal scroll visible'; } },
+  { label: 'Auto-resize ON', onClick: () => { grid.updateConfig({ columnAutoResize: true }); return 'Columns stretch to container width'; } },
+  { label: 'Widen Price → 220px', onClick: () => { grid.setColumnWidth('price', 220); return "setColumnWidth('price', 220)"; } }
+]);
+setDemoStatus('200 rows · 17 columns · rowNumbers + frozenRows active');
+renderCodeBlocks(`grid.setConfig({
+  featureColumns: { rowNumbers: { enabled: true, pinned: 'left' } },
+  frozenRows: { top: 1 },
+  columnAutoResize: false,
+  columns, data
+});`, `grid.setColumnWidth('price', 140);
+grid.setColumnOrder(['symbol', 'price', 'volume']);
+grid.updateColumns([{ field: 'price', formatter: fmt }]);`);
+</script>
+</body></html>

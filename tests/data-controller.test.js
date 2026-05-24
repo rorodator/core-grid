@@ -57,5 +57,27 @@ describe('DataController', () => {
     expect(page).toHaveLength(1);
     expect(page[0].symbol).toBe('B');
   });
+
+  it('conserve l’ordre des lignes en mode sort controlled', () => {
+    const configManager = new ConfigManager({
+      columns: [
+        { field: 'symbol', headerName: 'Symbole' },
+        { field: 'price', headerName: 'Prix' }
+      ],
+      sortMode: 'controlled',
+      pagination: { page: 1, pageSize: 50 }
+    });
+    const logger = new GridLogger({ emit: jest.fn() });
+    const operatorRegistry = new FilterOperatorRegistry();
+    const controller = new DataController({ configManager, logger, operatorRegistry });
+    controller.setRows([
+      { symbol: 'ABC', price: 2 },
+      { symbol: 'XYZ', price: 10 },
+      { symbol: 'AAA', price: 5 }
+    ]);
+    controller.setSortModel([{ field: 'price', direction: 'desc' }]);
+    expect(controller.getSortModel()).toEqual([{ field: 'price', direction: 'desc' }]);
+    expect(controller.getRows().map((row) => row.symbol)).toEqual(['ABC', 'XYZ', 'AAA']);
+  });
 });
 

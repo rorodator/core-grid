@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: controllers/selection-controller.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: controllers/selection-controller.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * Manages row selection.
+ * - Modes: 'single' or 'multi'
+ * - Batch selection via `setRowsSelected`
+ */
+export class SelectionController {
+  constructor({ configManager, dispatch }) {
+    this.configManager = configManager;
+    this.dispatch = dispatch;
+    this.selectedKeys = new Set();
+  }
+
+  /**
+   * Selects/Deselects a row.
+   * @param {object} row - Row to select
+   * @param {{ additive?: boolean }} [options] - In multi mode, if true toggles; otherwise replaces
+   */
+  selectRow(row, { additive = false } = {}) {
+    if (!row) return;
+    const key = this.#getRowKey(row);
+    if (key === undefined || key === null) return;
+    const { mode } = this.configManager.get().selection || {};
+    if (mode === 'single') {
+      this.selectedKeys = new Set([key]);
+      this.#emitChange();
+      return;
+    }
+    if (mode === 'multi') {
+      if (!additive) {
+        this.selectedKeys = new Set([key]);
+      } else if (this.selectedKeys.has(key)) {
+        this.selectedKeys.delete(key);
+      } else {
+        this.selectedKeys.add(key);
+      }
+      this.#emitChange();
+    }
+  }
+
+  /** Indicates whether the row is selected. */
+  isSelected(row) {
+    const key = this.#getRowKey(row);
+    return this.selectedKeys.has(key);
+  }
+
+  /** Clears the selection. */
+  clear() {
+    this.selectedKeys.clear();
+    this.#emitChange();
+  }
+
+  /**
+   * Selects all provided rows (multi).
+   * @param {Array&lt;object>} rows
+   */
+  selectAll(rows = []) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') return;
+    const nextKeys = rows
+      .map((row) => this.#getRowKey(row))
+      .filter((key) => key !== undefined &amp;&amp; key !== null);
+    this.selectedKeys = new Set(nextKeys);
+    this.#emitChange();
+  }
+
+  /**
+   * Forces the selection state of a row.
+   * @param {object} row
+   * @param {boolean} selected
+   */
+  setRowSelected(row, selected) {
+    if (!row) return;
+    const key = this.#getRowKey(row);
+    if (key === undefined || key === null) return;
+    const selection = this.configManager.get().selection || {};
+    const mode = selection.mode;
+    let changed = false;
+    if (selected) {
+      if (mode === 'single') {
+        if (this.selectedKeys.size !== 1 || !this.selectedKeys.has(key)) {
+          this.selectedKeys = new Set([key]);
+          changed = true;
+        }
+      } else {
+        if (!this.selectedKeys.has(key)) {
+          this.selectedKeys.add(key);
+          changed = true;
+        }
+      }
+    } else if (this.selectedKeys.has(key)) {
+      this.selectedKeys.delete(key);
+      changed = true;
+    }
+    if (changed) {
+      this.#emitChange();
+    }
+  }
+
+  /**
+   * Selects/Deselects a batch of rows (multi).
+   * @param {Array&lt;object>} rows
+   * @param {boolean} selected
+   */
+  setRowsSelected(rows = [], selected) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') return;
+    if (!Array.isArray(rows) || !rows.length) return;
+    let changed = false;
+    rows.forEach((row) => {
+      const key = this.#getRowKey(row);
+      if (key === undefined || key === null) return;
+      if (selected) {
+        if (!this.selectedKeys.has(key)) {
+          this.selectedKeys.add(key);
+          changed = true;
+        }
+      } else if (this.selectedKeys.has(key)) {
+        this.selectedKeys.delete(key);
+        changed = true;
+      }
+    });
+    if (changed) {
+      this.#emitChange();
+    }
+  }
+
+  /**
+   * Selects or deselects a contiguous range of rows (multi).
+   * @param {Array&lt;object>} rows - Ordered selectable rows
+   * @param {number} fromIndex
+   * @param {number} toIndex
+   * @param {boolean} [selected=true]
+   */
+  selectRange(rows = [], fromIndex, toIndex, selected = true) {
+    const selection = this.configManager.get().selection || {};
+    if (selection.mode !== 'multi') return;
+    if (!Array.isArray(rows) || !rows.length) return;
+    const start = Math.max(0, Math.min(fromIndex, toIndex));
+    const end = Math.min(rows.length - 1, Math.max(fromIndex, toIndex));
+    let changed = false;
+    for (let index = start; index &lt;= end; index += 1) {
+      const key = this.#getRowKey(rows[index]);
+      if (key === undefined || key === null) continue;
+      if (selected) {
+        if (!this.selectedKeys.has(key)) {
+          this.selectedKeys.add(key);
+          changed = true;
+        }
+      } else if (this.selectedKeys.has(key)) {
+        this.selectedKeys.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#emitChange();
+    }
+  }
+
+  getSelection() {
+    return Array.from(this.selectedKeys);
+  }
+
+  getSelectedKeys() {
+    return this.getSelection();
+  }
+
+  getKey(row) {
+    return this.#getRowKey(row);
+  }
+
+  #emitChange() {
+    this.dispatch('selection-changed', this.getSelection());
+  }
+
+  #getRowKey(row) {
+    if (row === null || row === undefined) return undefined;
+    const selection = this.configManager.get().selection || {};
+    if (typeof selection.keyGetter === 'function') {
+      return selection.keyGetter(row);
+    }
+    if (selection.primaryKey &amp;&amp; row[selection.primaryKey] !== undefined) {
+      return row[selection.primaryKey];
+    }
+    return row.id ?? row.__originalIndex ?? JSON.stringify(row);
+  }
+}
+
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a>
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

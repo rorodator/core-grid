@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/selection">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  Row selection supports single and multi modes, optional checkboxes, Shift+click range selection,
+  rubber-band drag in empty space, and header menus to select the current page or the full dataset.
+  Selected rows drive export scope and clipboard copy — see <a href="clipboard.html">Clipboard &amp; paste</a>.
+</p>
+
+<h2>Selection modes</h2>
+<ul>
+  <li><strong>Multi + checkboxes</strong> — pick any subset of rows; only selected rows are copied with Ctrl+C.</li>
+  <li><strong>Shift+click</strong> — extend selection between two row checkboxes.</li>
+  <li><strong>Rubber band</strong> — drag in the viewport margin to select a visible range.</li>
+  <li><strong>primaryKey</strong> — stable row identity (here <code>id</code>) for <code>getSelectedKeys()</code>.</li>
+</ul>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">Check rows, Shift+click for a range, or drag in empty space (rubber band). Then copy with Ctrl+C on the <a href="clipboard.html">clipboard page</a>.</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from '../assets/js/doc-common.js';
+initDocPage({ title: 'Advanced selection', page: 'features/selection' });
+const grid = mountGrid('demo', {
+  selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id', rubberBand: true }
+});
+const refresh = () => `${grid.getSelectedKeys().length} row(s) selected · keys: ${grid.getSelectedKeys().slice(0, 8).join(', ')}${grid.getSelectedKeys().length > 8 ? '…' : ''}`;
+grid.addEventListener('selection-changed', () => setDemoStatus(refresh()));
+renderDemoActions([
+  { label: 'Select all', onClick: () => { grid.selectAllRows(); return refresh(); } },
+  { label: 'Clear selection', onClick: () => { grid.clearSelection(); return refresh(); } },
+  { label: 'Read selection', onClick: () => refresh() }
+]);
+setDemoStatus('200 rows · rubber band enabled · primaryKey: id');
+renderCodeBlocks(`selection: {
+  mode: 'multi', showCheckboxes: true, primaryKey: 'id', rubberBand: true
+}`, `grid.selectAllRows();
+grid.clearSelection();
+grid.getSelectedKeys();
+grid.setSelectionKeyGetter((row) => row.customId);`);
+</script>
+</body></html>

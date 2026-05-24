@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MyGRID — Documentation</title>
+  <link rel="stylesheet" href="assets/css/site.css" />
+  <script type="importmap">
+    { "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }
+  </script>
+</head>
+<body data-page="index">
+  <div class="doc-shell">
+    <aside class="doc-sidebar" id="sidebar"></aside>
+    <div class="doc-main">
+      <header class="doc-header" id="header"></header>
+      <article class="doc-content">
+        <p class="doc-lead">
+          MyGRID is a <strong>vanilla JavaScript</strong> data grid delivered as a Custom Element
+          (<code>&lt;core-grid&gt;</code>), built for demanding financial applications: large datasets,
+          export, grouping, master/detail, and both client-side and server-driven modes.
+        </p>
+
+        <div class="doc-grid-hero">
+          <div class="tile"><strong>Performance</strong>Virtual scroll, 100k+ rows, configurable buffer.</div>
+          <div class="tile"><strong>Financial</strong>Multi-scope export, aggregations, money formatters.</div>
+          <div class="tile"><strong>Integration</strong>Self-contained Web Component — no UI framework lock-in.</div>
+          <div class="tile"><strong>Dual mode</strong>Managed (client) or Controlled (backend-driven).</div>
+        </div>
+
+        <h2>Live demonstration</h2>
+        <p class="doc-demo-hint">200 rows · 17 columns · switch theme and language with the controls in the header.</p>
+        <div class="doc-playground">
+          <core-grid id="hero-grid"></core-grid>
+        </div>
+
+        <div class="doc-callout">
+          Every feature page in this documentation includes an interactive playground,
+          the <strong>declaration</strong> code (<code>setConfig</code>), and the
+          <strong>runtime API</strong> calls you would use from application code.
+        </div>
+
+        <h2>What we set out to build</h2>
+        <ul>
+          <li>A lightweight, controllable alternative to monolithic grids — embeddable anywhere.</li>
+          <li>One component covering sort, filters, pagination, selection, clipboard, export, and grouping.</li>
+          <li>A product-oriented API: declarative configuration plus imperative control at runtime.</li>
+          <li>Real finance/portfolio scenarios: pinned columns, aggregates, state persistence, TSV clipboard.</li>
+        </ul>
+
+        <h2>Where to start</h2>
+        <ol>
+          <li><a href="getting-started.html">Getting started</a> — install, build, and your first grid.</li>
+          <li><a href="concepts/vision.html">Vision</a> — philosophy and typical use cases.</li>
+          <li><a href="features/columns.html">Columns</a> — formatters, feature columns, frozen rows.</li>
+          <li><a href="features/clipboard.html">Clipboard &amp; paste</a> — copy rows to Excel, paste TSV/CSV back.</li>
+          <li><a href="api/overview.html">API overview</a> — public methods and events.</li>
+        </ol>
+
+        <div class="doc-footer">MyGRID · Static documentation · Custom Element <code>core-grid</code></div>
+      </article>
+    </div>
+  </div>
+  <script type="module">
+    import './assets/vendor/core-grid.js';
+    import { initDocPage, mountGrid } from './assets/js/doc-common.js';
+    initDocPage({ title: 'Home', page: 'index' });
+    mountGrid('hero-grid', {
+      selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
+      toolbar: { visible: true },
+      diagnostics: { visible: true }
+    });
+  </script>
+</body>
+</html>

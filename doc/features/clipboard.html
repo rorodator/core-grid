@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <script type="importmap">{ "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }</script>
+</head>
+<body data-page="features/clipboard">
+<div class="doc-shell"><aside class="doc-sidebar" id="sidebar"></aside>
+<div class="doc-main"><header class="doc-header" id="header"></header>
+<article class="doc-content">
+<p class="doc-lead">
+  MyGRID integrates spreadsheet-style clipboard workflows. Copy a <strong>subset of rows</strong>
+  (or the active row) as tab-separated text for Excel or Google Sheets, and paste tabular data
+  back into editable cells starting from the active cell.
+</p>
+
+<h2>Copy (Ctrl/Cmd+C)</h2>
+<ul>
+  <li>When rows are selected (checkboxes), <strong>only those rows</strong> are exported — not the entire grid.</li>
+  <li>With no row selection, the row of the <strong>active cell</strong> is copied.</li>
+  <li>Output is TSV: a header line (column names) plus one line per row. Excel pastes this cleanly.</li>
+  <li>Listen for <code>clipboard-copy</code> ({ text, rows }) or <code>clipboard-error</code> on permission failure.</li>
+</ul>
+
+<h2>Paste (Ctrl/Cmd+V)</h2>
+<ul>
+  <li>Requires <code>edit.enabled: true</code> and editable target columns.</li>
+  <li>Click a cell to set the <strong>active cell</strong>, then paste. Values fill right and down from that anchor.</li>
+  <li>Paste accepts TSV (tabs). Data copied from Excel or Sheets is tab-delimited and works out of the box.</li>
+  <li>Raw comma-separated CSV also works when each pasted line maps to a single cell, or when your source uses tabs.</li>
+  <li>Each updated cell emits <code>cell-edited</code> with <code>paste: true</code>; bulk paste emits <code>clipboard-paste</code>.</li>
+</ul>
+
+<h2>Try it on the grid</h2>
+<p class="doc-demo-hint">
+  1) Select a few rows with checkboxes, focus the grid, press <kbd>Ctrl+C</kbd> (or <kbd>Cmd+C</kbd>).<br>
+  2) Click an editable cell (Name, Sector, or Country), press <kbd>Ctrl+V</kbd> after loading sample TSV below.<br>
+  3) Or use the buttons to focus a cell and preload the clipboard.
+</p>
+<div id="demo-actions" class="doc-demo-bar"></div>
+<p id="demo-status" class="doc-demo-status"></p>
+<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div id="code-blocks"></div>
+<div class="doc-footer"><a href="../index.html">← Home</a> · See also <a href="selection.html">Selection</a></div>
+</article></div></div>
+<script type="module">
+import '../assets/vendor/core-grid.js';
+import {
+  initDocPage, mountGrid, sampleColumns, DOC_ROW_COUNT,
+  renderDemoActions, setDemoStatus, renderCodeBlocks, focusGridCell
+} from '../assets/js/doc-common.js';
+
+initDocPage({ title: 'Clipboard & CSV paste', page: 'features/clipboard' });
+
+const editableFields = new Set(['name', 'sector', 'country']);
+const columns = sampleColumns().map((c) => ({
+  ...c,
+  editable: editableFields.has(c.field)
+}));
+
+const grid = mountGrid('demo', {
+  columns,
+  selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
+  edit: { enabled: true, undo: true },
+  clipboard: { enabled: true }
+});
+
+let lastCopy = '';
+grid.addEventListener('clipboard-copy', (e) => {
+  lastCopy = e.detail?.text || '';
+  setDemoStatus(`clipboard-copy · ${e.detail?.rows?.length || 0} row(s) · ${lastCopy.split('\n').length} line(s) in clipboard`);
+});
+grid.addEventListener('clipboard-paste', (e) => {
+  setDemoStatus(`clipboard-paste · ${e.detail?.matrix?.length || 0} row(s) from anchor row ${(e.detail?.start?.rowIndex ?? 0) + 1}`);
+});
+grid.addEventListener('cell-edited', (e) => {
+  if (e.detail?.paste) {
+    setDemoStatus(`cell-edited (paste) · row ${e.detail.rowIndex + 1}, ${e.detail.field} = "${e.detail.value}"`);
+  }
+});
+
+const samplePasteTsv = [
+  'Pasted Co A\tTech\tUS',
+  'Pasted Co B\tFinance\tDE',
+  'Pasted Co C\tEnergy\tFR'
+].join('\n');
+
+renderDemoActions([
+  { label: 'Focus row 5 · Name', onClick: () => focusGridCell(grid, 4, 'name') },
+  { label: 'Select rows 3–6', onClick: async () => {
+    grid.clearSelection();
+    const scroll = grid.shadowRoot?.querySelector('.grid-scroll');
+    if (scroll) {
+      scroll.scrollTop = 0;
+      scroll.dispatchEvent(new Event('scroll', { bubbles: true }));
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let count = 0;
+    [2, 3, 4, 5].forEach((rowIndex) => {
+      const row = grid.shadowRoot?.querySelector(`.grid-row[aria-rowindex="${rowIndex + 1}"]`);
+      const cb = row?.querySelector('.selection-checkbox');
+      if (cb && !cb.checked) { cb.click(); count += 1; }
+      else if (cb?.checked) count += 1;
+    });
+    grid.focus?.();
+    return `${count} rows selected (rows 3–6) — press Ctrl+C to copy`;
+  }},
+  { label: 'Load sample TSV to clipboard', onClick: async () => {
+    await navigator.clipboard.writeText(samplePasteTsv);
+    await focusGridCell(grid, 4, 'name');
+    return 'Sample TSV in clipboard · active cell row 5 Name · press Ctrl+V';
+  }},
+  { label: 'Show last copy payload', onClick: () => lastCopy
+    ? `Last copy:\n${lastCopy.slice(0, 240)}${lastCopy.length > 240 ? '…' : ''}`
+    : 'Nothing copied yet — select rows and press Ctrl+C' }
+]);
+setDemoStatus(`${DOC_ROW_COUNT} rows · editable: name, sector, country · clipboard + edit enabled`);
+renderCodeBlocks(`grid.setConfig({
+  edit: { enabled: true, undo: true },
+  clipboard: { enabled: true },
+  selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
+  columns: [
+    { field: 'name', editable: true },
+    { field: 'sector', editable: true }
+  ]
+});`, `// Keyboard: Ctrl/Cmd+C / Ctrl/Cmd+V when grid is focused
+grid.addEventListener('clipboard-copy', (e) => console.log(e.detail.text));
+grid.addEventListener('clipboard-paste', (e) => console.log(e.detail.matrix));
+grid.addEventListener('cell-edited', (e) => {
+  if (e.detail.paste) console.log('Pasted', e.detail);
+});`);
+</script>
+</body></html>

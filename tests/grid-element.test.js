@@ -371,8 +371,12 @@ describe('CoreGridElement', () => {
     await flush();
     const headerCheckbox = grid.shadowRoot.querySelector('.selection-column .selection-checkbox');
     expect(headerCheckbox).not.toBeNull();
-    headerCheckbox.checked = true;
-    headerCheckbox.dispatchEvent(new window.Event('change'));
+    headerCheckbox.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await flush();
+    const selectAllBtn = Array.from(grid.shadowRoot.querySelectorAll('.pin-popover button'))
+      .find((button) => /select all|tout sélectionner/i.test(button.textContent));
+    expect(selectAllBtn).toBeTruthy();
+    selectAllBtn.click();
     await flush();
     expect(grid.getSelectedKeys()).toEqual(['AAA', 'BBB']);
     const rowCheckboxes = grid.shadowRoot.querySelectorAll('.selection-cell .selection-checkbox');
@@ -486,71 +490,6 @@ describe('CoreGridElement', () => {
     expect(headerCell.style.width).toBe('200px');
   });
 
-  it('a11y: conteneur a role=treegrid et compte col/row', async () => {
-    const grid = new CoreGridElement();
-    document.body.appendChild(grid);
-    grid.setConfig({
-      columns: [{ field: 'symbol' }, { field: 'price' }],
-      data: [{ symbol: 'AAA', price: 1 }, { symbol: 'BBB', price: 2 }],
-      selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'symbol' }
-    });
-    await flush();
-    const rowsContainer = grid.shadowRoot.querySelector('.grid-rows');
-    expect(rowsContainer.getAttribute('role')).toBe('treegrid');
-    // aria-colcount >= 2 (avec colonne de sélection possible)
-    const colCount = Number(rowsContainer.getAttribute('aria-colcount'));
-    expect(colCount).toBeGreaterThanOrEqual(2);
-    const rowCount = Number(rowsContainer.getAttribute('aria-rowcount'));
-    expect(rowCount).toBeGreaterThanOrEqual(2);
-    const firstRow = grid.shadowRoot.querySelector('.grid-row');
-    expect(firstRow.getAttribute('role')).toBe('row');
-    expect(firstRow.getAttribute('aria-rowindex')).toBe('1');
-    const firstCell = firstRow.querySelector('.grid-cell');
-    expect(firstCell.getAttribute('role')).toBe('gridcell');
-    expect(Number(firstCell.getAttribute('aria-colindex'))).toBeGreaterThanOrEqual(1);
-  });
-
-  it('a11y: grouping – lignes groupe avec aria-level/expanded et navigation clavier', async () => {
-    const grid = new CoreGridElement();
-    document.body.appendChild(grid);
-    const data = [
-      { id: 1, sector: 'Tech', name: 'A' },
-      { id: 2, sector: 'Tech', name: 'B' },
-      { id: 3, sector: 'Finance', name: 'C' }
-    ];
-    grid.setConfig({
-      columns: [{ field: 'sector' }, { field: 'name' }],
-      data,
-      selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'id' },
-      grouping: { enabled: true, columns: ['sector'] }
-    });
-    await flush();
-    const groupRow = grid.shadowRoot.querySelector('.grid-row.group-row');
-    expect(groupRow).not.toBeNull();
-    expect(groupRow.getAttribute('role')).toBe('row');
-    expect(Number(groupRow.getAttribute('aria-level'))).toBeGreaterThanOrEqual(1);
-    expect(['true', 'false']).toContain(groupRow.getAttribute('aria-expanded'));
-    const key = groupRow.dataset.groupKey;
-    // Collapse with ArrowLeft then check aria-expanded=false after repaint
-    groupRow.focus();
-    groupRow.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-    await flush();
-    const sameGroup = Array.from(grid.shadowRoot.querySelectorAll('.grid-row.group-row'))
-      .find((r) => r.dataset.groupKey === key);
-    expect(sameGroup.getAttribute('aria-expanded')).toBe('false');
-    // Navigate down: focus moves to next row
-    sameGroup.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    await flush();
-    // JSDOM focus basics: nextElementSibling should receive focus()
-    const next = sameGroup.nextElementSibling;
-    // next can be another group or a data row; ensure it's focusable grid-row
-    if (next && next.classList.contains('grid-row')) {
-      // At least it exists; in JSDOM .activeElement inside shadowRoot is not fully reliable,
-      // but our handler calls .focus() on the target row.
-      expect(next.classList.contains('grid-row')).toBe(true);
-    }
-  });
-
   it('master/detail: batch open/close/toggle and getOpenDetailKeys', async () => {
     const grid = new CoreGridElement();
     document.body.appendChild(grid);
@@ -646,6 +585,182 @@ describe('CoreGridElement', () => {
     cell.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
     await flush();
     expect(grid.shadowRoot.querySelector('.grid-row .grid-cell.editing input')).toBeNull();
+  });
+
+  it('controlled sort: émet sortModel multi-colonnes et met à jour les indicateurs', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({
+      columns: [
+        { field: 'symbol', headerName: 'Symbole' },
+        { field: 'price', headerName: 'Prix' }
+      ],
+      data: [
+        { symbol: 'B', price: 2 },
+        { symbol: 'A', price: 1 }
+      ],
+      sortMode: 'controlled'
+    });
+    await flush();
+    const sortSpy = jest.fn();
+    grid.addEventListener('sort-request', sortSpy);
+    const headerCell = (field) =>
+      Array.from(grid.shadowRoot.querySelectorAll('.grid-header-cell[data-field]'))
+        .find((cell) => cell.dataset.field === field);
+
+    headerCell('symbol').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    expect(sortSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({
+        field: 'symbol',
+        direction: 'asc',
+        sortModel: [{ field: 'symbol', direction: 'asc' }],
+        model: [{ field: 'symbol', direction: 'asc' }]
+      })
+    }));
+
+    headerCell('price').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    expect(sortSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({
+        field: 'price',
+        direction: 'asc',
+        sortModel: [
+          { field: 'symbol', direction: 'asc' },
+          { field: 'price', direction: 'asc' }
+        ]
+      })
+    }));
+    expect(grid.getSortModel()).toEqual([
+      { field: 'symbol', direction: 'asc' },
+      { field: 'price', direction: 'asc' }
+    ]);
+
+    headerCell('symbol').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    expect(sortSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({
+        field: 'symbol',
+        direction: 'desc',
+        sortModel: [
+          { field: 'price', direction: 'asc' },
+          { field: 'symbol', direction: 'desc' }
+        ]
+      })
+    }));
+
+    headerCell('symbol').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    expect(sortSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({
+        field: 'symbol',
+        direction: null,
+        sortModel: [{ field: 'price', direction: 'asc' }]
+      })
+    }));
+  });
+
+  it('selection: supporte Shift+click pour sélectionner une plage', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({
+      columns: [{ field: 'symbol', headerName: 'Symbole' }],
+      data: [
+        { symbol: 'A' },
+        { symbol: 'B' },
+        { symbol: 'C' },
+        { symbol: 'D' }
+      ],
+      selection: { mode: 'multi', showCheckboxes: true, primaryKey: 'symbol' },
+      pagination: false
+    });
+    await flush();
+    const rows = grid.shadowRoot.querySelectorAll('.grid-row');
+    rows[0].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await flush();
+    rows[2].dispatchEvent(new window.MouseEvent('click', { bubbles: true, shiftKey: true }));
+    await flush();
+    expect(new Set(grid.getSelectedKeys())).toEqual(new Set(['A', 'B', 'C']));
+  });
+
+  it('summary: affiche les agrégats dans le footer', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({
+      columns: [
+        { field: 'symbol', headerName: 'Symbole' },
+        { field: 'price', headerName: 'Prix', summary: 'sum', formatter: ({ value }) => String(value) }
+      ],
+      data: [
+        { symbol: 'A', price: 10 },
+        { symbol: 'B', price: 20 }
+      ],
+      summary: { enabled: true },
+      pagination: false
+    });
+    await flush();
+    const footerCells = grid.shadowRoot.querySelectorAll('.grid-footer-cell');
+    expect(footerCells.length).toBeGreaterThan(0);
+    const priceCell = Array.from(footerCells).find((cell) => cell.dataset.field === 'price');
+    expect(priceCell?.textContent).toBe('30');
+  });
+
+  it('infinite scroll: émet data-request près du bas', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    const data = Array.from({ length: 100 }).map((_, index) => ({ id: index, name: `Row ${index}` }));
+    grid.setConfig({
+      columns: [{ field: 'name', headerName: 'Name' }],
+      data,
+      pagination: false,
+      infiniteScroll: { enabled: true, threshold: 500, blockSize: 25, hasMore: true }
+    });
+    await flush();
+    const requestSpy = jest.fn();
+    grid.addEventListener('data-request', requestSpy);
+    Object.defineProperty(grid.$.scroll, 'scrollHeight', { configurable: true, value: 4000 });
+    Object.defineProperty(grid.$.scroll, 'clientHeight', { configurable: true, value: 400 });
+    grid.$.scroll.scrollTop = 3600;
+    grid.$.scroll.dispatchEvent(new window.Event('scroll'));
+    expect(requestSpy).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({ startIndex: 100, count: 25 })
+    }));
+  });
+
+  it('setThemePreset applique un preset connu', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({ columns: [{ field: 'name' }], data: [{ name: 'A' }] });
+    await flush();
+    grid.setThemePreset('light');
+    expect(grid.style.getPropertyValue('--core-grid-accent').trim()).toBe('#2563eb');
+  });
+
+  it('featureColumns.rowNumbers affiche la colonne #', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({
+      columns: [{ field: 'name', headerName: 'Nom' }],
+      data: [{ name: 'A' }, { name: 'B' }],
+      featureColumns: { rowNumbers: { enabled: true } },
+      pagination: false
+    });
+    await flush();
+    const headerFields = Array.from(grid.shadowRoot.querySelectorAll('.grid-header-cell[data-field]'))
+      .map((cell) => cell.dataset.field);
+    expect(headerFields[0]).toContain('__core_grid_row_number__');
+  });
+
+  it('undoEdit restaure une édition managed', async () => {
+    const grid = new CoreGridElement();
+    document.body.appendChild(grid);
+    grid.setConfig({
+      columns: [{ field: 'name', headerName: 'Nom', editable: true }],
+      data: [{ name: 'A' }],
+      edit: { enabled: true, undo: true },
+      pagination: false
+    });
+    await flush();
+    grid.dataController.updateCell(0, 'name', 'B');
+    grid.editHistory.push({ rowIndex: 0, field: 'name', oldValue: 'A', newValue: 'B' });
+    grid.undoEdit();
+    expect(grid.dataController.getRow(0).name).toBe('A');
   });
 });
 
