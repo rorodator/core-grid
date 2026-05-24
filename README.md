@@ -1,15 +1,15 @@
 # MyGRID Custom Element
 
-Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-grid>`) visant des cas d'usage financiers exigeants.
+Grille HTML hautes performances, livrée sous forme de CustomElement (`<my-grid>`) visant des cas d'usage financiers exigeants.
 
 ## Scripts
 
 - `npm run dev` : lance Webpack Dev Server avec la page de démonstration (`demo/`).
-- `npm run build` : produit `dist/core-grid.js` (bundle ES module) et `dist/core-grid.debug.js`.
+- `npm run build` : produit `dist/my-grid.js` (bundle ES module) et `dist/my-grid.debug.js`.
 - `npm run test` : exécute la suite Jest (unitaires).
 - `npm run lint` : vérifie le code avec ESLint.
 - `npm run docs` : génère la documentation JSDoc HTML dans `./docs`.
-- `npm run doc:prepare` : build + copie `core-grid.js` dans `doc/assets/vendor/`.
+- `npm run doc:prepare` : build + copie `my-grid.js` dans `doc/assets/vendor/`.
 - `npm run doc:serve` : sert le site statique `doc/` sur le port 4173.
 
 ## Structure
@@ -25,8 +25,8 @@ Grille HTML hautes performances, livrée sous forme de CustomElement (`<core-gri
 ## Utilisation rapide
 
 ```html
-<script type="module" src="./dist/core-grid.js"></script>
-<core-grid id="portfolio-grid"></core-grid>
+<script type="module" src="./dist/my-grid.js"></script>
+<my-grid id="portfolio-grid"></my-grid>
 <script type="module">
   const grid = document.getElementById('portfolio-grid');
   grid.setConfig({
@@ -88,8 +88,8 @@ grid.addEventListener('sort-request', ({ detail }) => {
 ## Thèmes & tokens
 
 - Presets : `grid.setThemePreset('light' | 'dark' | 'bnp')`.
-- Tokens spacing/typography : `--core-grid-spacing-xs|sm|md|lg`, `--core-grid-line-height`, `--core-grid-radius-sm|md`, etc.
-- Override fin : `grid.setTheme({ '--core-grid-accent': '#2563eb' })`.
+- Tokens spacing/typography : `--my-grid-spacing-xs|sm|md|lg`, `--my-grid-line-height`, `--my-grid-radius-sm|md`, etc.
+- Override fin : `grid.setTheme({ '--my-grid-accent': '#2563eb' })`.
 
 ## Édition avancée
 
@@ -148,11 +148,11 @@ grid.setConfig({
 - Chaque colonne peut définir `pinned: 'left' | 'right'`. Les colonnes épinglées restent visibles et utilisent `position: sticky`.
 - `columnPinning.enabled` contrôle l’accès global. `columnPinning.allowedPositions` accepte `none`, `left`, `right` ou `both` pour limiter les côtés disponibles, tandis que `defaultPosition` choisit le côté utilisé par défaut par l’icône de pin.
 - L’icône d’épingle déclenche un menu lorsque plusieurs actions sont possibles (pin gauche/droite, dépinglage). Si une seule action est autorisée, elle est appliquée immédiatement.
-- L’API émet `column-pin-change` lors de chaque pin/unpin (`detail: { field, pinned: 'left' | 'right' | null }`). Les thèmes peuvent personnaliser les popovers via `--core-grid-pin-popover-*`.
+- L’API émet `column-pin-change` lors de chaque pin/unpin (`detail: { field, pinned: 'left' | 'right' | null }`). Les thèmes peuvent personnaliser les popovers via `--my-grid-pin-popover-*`.
 - `enablePinning: false` sur une colonne « verrouille » son statut : elle peut être réordonnée, mais ne changera jamais de zone (ni via drag-and-drop, ni via API). Utile pour des colonnes critiques (clé primaire, boutons d’actions).
 - Une icône d’épingle apparaît dans l’en-tête pour chaque colonne autorisée : elle indique visuellement la pin-capability et permet un pin/unpin rapide.
 - API : `grid.pinColumn(field, 'left' | 'right')`, `grid.unpinColumn(field)`. Le drag-and-drop d’une colonne sur une colonne épinglée adopte automatiquement la zone correspondante, dans la limite des colonnes autorisées.
-- Les thèmes peuvent ajuster `--core-grid-pin-color` (ainsi que `--core-grid-filter-*`) pour harmoniser les popovers et colonnes pinned.
+- Les thèmes peuvent ajuster `--my-grid-pin-color` (ainsi que `--my-grid-filter-*`) pour harmoniser les popovers et colonnes pinned.
 - Sélection : `selection.showCheckboxes` ajoute une colonne dédiée (automatiquement épinglée à gauche) avec case à cocher “select all”. `selection.primaryKey` ou `selection.keyGetter(row)` déterminent la clé primaire. API associée : `grid.selectAllRows()`, `grid.clearSelection()`, `grid.getSelectedKeys()`, `grid.setSelectionKeyGetter(fn)`.
 - Un indicateur optionnel (`diagnostics.visible`) s’affiche sous la table : par défaut il indique le nombre de lignes disponibles vs filtrées et peut être personnalisé via `diagnostics.formatter({ displayedRows, totalRows, pagination, filteredRows, filtered })`.
 - Une toolbar intégrée peut être activée via `toolbar.visible: true` (boutons CSV/XLS alignés à droite) et contrôlée à chaud via `grid.showToolbar()` / `grid.hideToolbar()`.
@@ -192,10 +192,10 @@ grid.setConfig({
   - Ajoute une colonne `Group` (indentée); injecte les agrégats configurés dans leurs colonnes si `includeAggregates`
 - Thème:
   - Variables CSS dédiées (surchargées via `grid.setTheme({...})`):
-    - `--core-grid-group-bg`, `--core-grid-group-label-color`, `--core-grid-group-caret-color`
-    - `--core-grid-group-panel-bg`, `--core-grid-group-panel-border`, `--core-grid-group-dropzone-border`, `--core-grid-group-placeholder-color`
-    - `--core-grid-group-chip-bg`, `--core-grid-group-chip-color`, `--core-grid-group-chip-border`, `--core-grid-group-chip-hover-border`
-    - `--core-grid-group-pinned-bg`, `--core-grid-group-select-border`, `--core-grid-group-select-outline`
+    - `--my-grid-group-bg`, `--my-grid-group-label-color`, `--my-grid-group-caret-color`
+    - `--my-grid-group-panel-bg`, `--my-grid-group-panel-border`, `--my-grid-group-dropzone-border`, `--my-grid-group-placeholder-color`
+    - `--my-grid-group-chip-bg`, `--my-grid-group-chip-color`, `--my-grid-group-chip-border`, `--my-grid-group-chip-hover-border`
+    - `--my-grid-group-pinned-bg`, `--my-grid-group-select-border`, `--my-grid-group-select-outline`
 - Démo: `demo/grouping.html` (tri, filtres avec/ss accents, persistance, export groupé, sélection par groupe, toolbar export).
 
 ## Largeurs de colonnes
@@ -316,9 +316,9 @@ grid.export({ type: 'csv', scope: 'all' });
   - `detail-error` ({ key, rowIndex, error })
 
 - Thème (tokens CSS):
-  - `--core-grid-detail-bg`, `--core-grid-detail-border`, `--core-grid-detail-radius`, `--core-grid-detail-padding`
-  - `--core-grid-detail-skeleton-color`, `--core-grid-detail-skeleton-radius`
-  - `--core-grid-detail-anim-in`, `--core-grid-detail-anim-out`
+  - `--my-grid-detail-bg`, `--my-grid-detail-border`, `--my-grid-detail-radius`, `--my-grid-detail-padding`
+  - `--my-grid-detail-skeleton-color`, `--my-grid-detail-skeleton-radius`
+  - `--my-grid-detail-anim-in`, `--my-grid-detail-anim-out`
 
 - Démo: `demo/master-detail.html`
   - Toggles: caret/caret column, row checkboxes, singleOpen, persistent, async renderer, animations, densité.

@@ -17,7 +17,7 @@
       <article class="doc-content">
         <p class="doc-lead">
           MyGRID is a <strong>vanilla JavaScript</strong> data grid delivered as a Custom Element
-          (<code>&lt;core-grid&gt;</code>), built for demanding financial applications: large datasets,
+          (<code>&lt;my-grid&gt;</code>), built for demanding financial applications: large datasets,
           export, grouping, master/detail, and both client-side and server-driven modes.
         </p>
 
@@ -31,7 +31,7 @@
         <h2>Live demonstration</h2>
         <p class="doc-demo-hint">200 rows · 17 columns · switch theme and language with the controls in the header.</p>
         <div class="doc-playground">
-          <core-grid id="hero-grid"></core-grid>
+          <my-grid id="hero-grid"></my-grid>
         </div>
 
         <div class="doc-callout">
@@ -57,12 +57,12 @@
           <li><a href="api/overview.html">API overview</a> — public methods and events.</li>
         </ol>
 
-        <div class="doc-footer">MyGRID · Static documentation · Custom Element <code>core-grid</code></div>
+        <div class="doc-footer">MyGRID · Static documentation · Custom Element <code>my-grid</code></div>
       </article>
     </div>
   </div>
   <script type="module">
-    import './assets/vendor/core-grid.js';
+    import './assets/vendor/my-grid.js';
     import { initDocPage, mountGrid } from './assets/js/doc-common.js';
     initDocPage({ title: 'Home', page: 'index' });
     mountGrid('hero-grid', {

@@ -61,17 +61,17 @@ grid.setConfig({
   selection: { mode: 'multi', showCheckboxes: false, primaryKey: 'id' },
   edit: { enabled: true },
   theme: {
-    '--core-grid-bg': '#ffffff',
-    '--core-grid-header-bg': '#f7f8fa',
-    '--core-grid-header-color': '#0e1116',
-    '--core-grid-row-bg': '#ffffff',
-    '--core-grid-row-alt-bg': '#fafbfc',
-    '--core-grid-row-hover-bg': '#f2f4f7',
-    '--core-grid-row-selected-bg': '#e6f7f1',
-    '--core-grid-border-color': '#e5e7eb',
-    '--core-grid-filter-bg': '#ffffff',
-    '--core-grid-filter-color': '#0e1116',
-    '--core-grid-filter-border': '#e5e7eb'
+    '--my-grid-bg': '#ffffff',
+    '--my-grid-header-bg': '#f7f8fa',
+    '--my-grid-header-color': '#0e1116',
+    '--my-grid-row-bg': '#ffffff',
+    '--my-grid-row-alt-bg': '#fafbfc',
+    '--my-grid-row-hover-bg': '#f2f4f7',
+    '--my-grid-row-selected-bg': '#e6f7f1',
+    '--my-grid-border-color': '#e5e7eb',
+    '--my-grid-filter-bg': '#ffffff',
+    '--my-grid-filter-color': '#0e1116',
+    '--my-grid-filter-border': '#e5e7eb'
   }
 });
 

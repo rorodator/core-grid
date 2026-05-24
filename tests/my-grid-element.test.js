@@ -1,12 +1,12 @@
-import { CoreGridElement } from '../src/grid-element.js';
+import { MyGridElement } from '../src/my-grid-element.js';
 import * as exportService from '../src/services/export-service.js';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('CoreGridElement', () => {
+describe('MyGridElement', () => {
   beforeAll(() => {
     if (!customElements.get('test-grid')) {
-      customElements.define('test-grid', CoreGridElement);
+      customElements.define('test-grid', MyGridElement);
     }
   });
 
@@ -19,7 +19,7 @@ describe('CoreGridElement', () => {
   });
 
   it('rend les colonnes et lignes de base', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -38,7 +38,7 @@ describe('CoreGridElement', () => {
   });
 
   it('émet un événement lors de la sélection', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
       document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -57,7 +57,7 @@ describe('CoreGridElement', () => {
   });
 
   it('permet de brancher un renderer de filtre custom', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.registerRenderer('filter', 'test-filter', ({ apply }) => {
       const wrapper = document.createElement('div');
@@ -87,7 +87,7 @@ describe('CoreGridElement', () => {
   });
 
   it('alimente automatiquement un filtre multi-checkbox avec les valeurs du dataset', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -108,7 +108,7 @@ describe('CoreGridElement', () => {
   });
 
   it('dérive les options du filtre dropdown lorsque aucune liste n’est fournie', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -131,7 +131,7 @@ describe('CoreGridElement', () => {
   });
 
   it('désactive la pagination lorsque une seule page est disponible', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -149,7 +149,7 @@ describe('CoreGridElement', () => {
   });
 
   it('change la langue via setLanguage', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole' }],
@@ -164,7 +164,7 @@ describe('CoreGridElement', () => {
   });
 
   it('désactive et réactive la pagination via API', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole' }],
@@ -179,7 +179,7 @@ describe('CoreGridElement', () => {
   });
 
   it('permet d’épingler une colonne via pinColumn', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -196,7 +196,7 @@ describe('CoreGridElement', () => {
   });
 
   it('masque le bouton de pin pour une colonne verrouillée', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -215,7 +215,7 @@ describe('CoreGridElement', () => {
   });
 
   it('désactive le pin global lorsque columnPinning.allowedPositions = none', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -235,7 +235,7 @@ describe('CoreGridElement', () => {
   });
 
   it('respecte les directions permises globalement', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -257,7 +257,7 @@ describe('CoreGridElement', () => {
   });
 
   it('ouvre un menu de pin quand plusieurs zones sont disponibles', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -285,7 +285,7 @@ describe('CoreGridElement', () => {
   });
 
   it('propose le dépinnage lorsque la colonne est déjà épinglée et que deux zones sont possibles', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -312,7 +312,7 @@ describe('CoreGridElement', () => {
   });
 
   it('met à jour le total de lignes paginées après filtrage', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -335,7 +335,7 @@ describe('CoreGridElement', () => {
   });
 
   it('affiche les diagnostics par défaut et via callback', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole', filterable: true }],
@@ -358,7 +358,7 @@ describe('CoreGridElement', () => {
   });
 
   it('affiche la colonne de sélection et permet select all', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole' }],
@@ -387,7 +387,7 @@ describe('CoreGridElement', () => {
   });
 
   it('supporte un keyGetter custom pour la sélection', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'name', headerName: 'Nom' }],
@@ -408,7 +408,7 @@ describe('CoreGridElement', () => {
 
   it('exporte uniquement la page courante lorsque scope=page', async () => {
     const exportSpy = jest.spyOn(exportService, 'exportData').mockImplementation(() => {});
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole' }],
@@ -429,7 +429,7 @@ describe('CoreGridElement', () => {
 
   it('exporte uniquement la sélection lorsque scope=selection', async () => {
     const exportSpy = jest.spyOn(exportService, 'exportData').mockImplementation(() => {});
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole' }],
@@ -450,7 +450,7 @@ describe('CoreGridElement', () => {
   });
 
   it('recalcule la page lors de la réactivation de la pagination', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     const rows = Array.from({ length: 200 }).map((_, index) => ({ symbol: `SYM${index}` }));
     grid.setConfig({
@@ -478,7 +478,7 @@ describe('CoreGridElement', () => {
   });
 
   it('respecte columnAutoResize=false', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole', width: 200 }],
@@ -491,7 +491,7 @@ describe('CoreGridElement', () => {
   });
 
   it('master/detail: batch open/close/toggle and getOpenDetailKeys', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     const data = Array.from({ length: 5 }).map((_, i) => ({ id: String(i + 1), name: `R${i + 1}` }));
     grid.setConfig({
@@ -510,7 +510,7 @@ describe('CoreGridElement', () => {
   });
 
   it('master/detail: respects maxOpen with LRU', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     const data = Array.from({ length: 4 }).map((_, i) => ({ id: String(i + 1), name: `R${i + 1}` }));
     grid.setConfig({ columns: [{ field: 'name' }], data, detail: { enabled: true, rowHeight: 36, maxOpen: 2 } });
@@ -522,7 +522,7 @@ describe('CoreGridElement', () => {
   });
 
   it('master/detail: sets density data attribute', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({ columns: [{ field: 'name' }], data: [{ name: 'A' }], detail: { enabled: true, density: 'compact' } });
     await flush();
@@ -533,7 +533,7 @@ describe('CoreGridElement', () => {
   });
 
   it('editing: starts on dblclick and commits on Enter', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'name', headerName: 'Name' }],
@@ -555,7 +555,7 @@ describe('CoreGridElement', () => {
   });
 
   it('editing: cancel on Escape emits cell-edit-cancel', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({ columns: [{ field: 'name' }], data: [{ name: 'A' }], edit: { enabled: true } });
     await flush();
@@ -572,7 +572,7 @@ describe('CoreGridElement', () => {
   });
 
   it('editing: respects edit.enabled=false and column.editable=false', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({ columns: [{ field: 'name', editable: false }], data: [{ name: 'A' }], edit: { enabled: true } });
     await flush();
@@ -588,7 +588,7 @@ describe('CoreGridElement', () => {
   });
 
   it('controlled sort: émet sortModel multi-colonnes et met à jour les indicateurs', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -657,7 +657,7 @@ describe('CoreGridElement', () => {
   });
 
   it('selection: supporte Shift+click pour sélectionner une plage', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'symbol', headerName: 'Symbole' }],
@@ -680,7 +680,7 @@ describe('CoreGridElement', () => {
   });
 
   it('summary: affiche les agrégats dans le footer', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [
@@ -702,7 +702,7 @@ describe('CoreGridElement', () => {
   });
 
   it('infinite scroll: émet data-request près du bas', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     const data = Array.from({ length: 100 }).map((_, index) => ({ id: index, name: `Row ${index}` }));
     grid.setConfig({
@@ -724,16 +724,16 @@ describe('CoreGridElement', () => {
   });
 
   it('setThemePreset applique un preset connu', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({ columns: [{ field: 'name' }], data: [{ name: 'A' }] });
     await flush();
     grid.setThemePreset('light');
-    expect(grid.style.getPropertyValue('--core-grid-accent').trim()).toBe('#2563eb');
+    expect(grid.style.getPropertyValue('--my-grid-accent').trim()).toBe('#2563eb');
   });
 
   it('featureColumns.rowNumbers affiche la colonne #', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'name', headerName: 'Nom' }],
@@ -744,11 +744,11 @@ describe('CoreGridElement', () => {
     await flush();
     const headerFields = Array.from(grid.shadowRoot.querySelectorAll('.grid-header-cell[data-field]'))
       .map((cell) => cell.dataset.field);
-    expect(headerFields[0]).toContain('__core_grid_row_number__');
+    expect(headerFields[0]).toContain('__my_grid_row_number__');
   });
 
   it('undoEdit restaure une édition managed', async () => {
-    const grid = new CoreGridElement();
+    const grid = new MyGridElement();
     document.body.appendChild(grid);
     grid.setConfig({
       columns: [{ field: 'name', headerName: 'Nom', editable: true }],

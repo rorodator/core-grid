@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>JSDoc: Source: grid-element.js</title>
+    <title>JSDoc: Source: my-grid-element.js</title>
 
     <script src="scripts/prettify/prettify.js"> </script>
     <script src="scripts/prettify/lang-css.js"> </script>
@@ -17,7 +17,7 @@
 
 <div id="main">
 
-    <h1 class="page-title">Source: grid-element.js</h1>
+    <h1 class="page-title">Source: my-grid-element.js</h1>
 
     
 
@@ -44,7 +44,7 @@ import { injectFeatureColumns, isFeatureColumn } from './config/feature-columns.
 import { EditHistory } from './services/edit-history.js';
 import { rowsToTsv, parseClipboardTsv } from './services/clipboard-service.js';
 
-const SELECTION_FIELD = '__core_grid_selection__';
+const SELECTION_FIELD = '__my_grid_selection__';
 const SELECTION_COLUMN_WIDTH = 44;
 
 const template = document.createElement('template');
@@ -89,7 +89,7 @@ template.innerHTML = `
   &lt;/div>
 `;
 
-export class CoreGridElement extends HTMLElement {
+export class MyGridElement extends HTMLElement {
   static get observedAttributes() {
     return ['data', 'columns'];
   }
@@ -1483,6 +1483,9 @@ export class CoreGridElement extends HTMLElement {
       if (this.$?.headerScroll) {
         this.$.headerScroll.scrollLeft = this.$.scroll.scrollLeft;
       }
+      if (this.$?.frozenTop &amp;&amp; !this.$.frozenTop.hidden) {
+        this.$.frozenTop.scrollLeft = this.$.scroll.scrollLeft;
+      }
       const footerScroll = this.$.footer?.querySelector?.('.grid-footer-scroll');
       if (footerScroll) {
         footerScroll.scrollLeft = this.$.scroll.scrollLeft;
@@ -2250,7 +2253,7 @@ export class CoreGridElement extends HTMLElement {
     if (this.$?.header) {
       const headerHeight = this.$.header.offsetHeight;
       if (headerHeight) {
-        this.$.root.style.setProperty('--core-grid-header-height', `${headerHeight}px`);
+        this.$.root.style.setProperty('--my-grid-header-height', `${headerHeight}px`);
       }
     }
     this.#applyPinnedOffsets();
@@ -2362,7 +2365,7 @@ export class CoreGridElement extends HTMLElement {
       chip.addEventListener('dragstart', (event) => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', field);
-        event.dataTransfer.setData('core-grid-origin', 'group-chip');
+        event.dataTransfer.setData('my-grid-origin', 'group-chip');
         chip.classList.add('dragging');
       });
       chip.addEventListener('dragend', () => {
@@ -2639,6 +2642,11 @@ export class CoreGridElement extends HTMLElement {
     const nextDisabled = page >= maxPage;
     const prevButton = prevDisabled ? '' : `&lt;button data-page="prev">&amp;lt;&lt;/button>`;
     const nextButton = nextDisabled ? '' : `&lt;button data-page="next">&amp;gt;&lt;/button>`;
+    const pageSizes = [25, 50, 100, 250];
+    if (pageSize &amp;&amp; !pageSizes.includes(pageSize)) {
+      pageSizes.unshift(pageSize);
+      pageSizes.sort((a, b) => a - b);
+    }
     const wrapper = document.createElement('div');
     wrapper.className = 'grid-pagination';
     wrapper.innerHTML = `
@@ -2650,7 +2658,7 @@ export class CoreGridElement extends HTMLElement {
       &lt;div>
         ${labels.rowsPerPage}
         &lt;select data-page-size>
-          ${[25, 50, 100, 250].map((size) => `&lt;option value="${size}" ${pageSize === size ? 'selected' : ''}>${size}&lt;/option>`).join('')}
+          ${pageSizes.map((size) => `&lt;option value="${size}" ${pageSize === size ? 'selected' : ''}>${size}&lt;/option>`).join('')}
         &lt;/select>
       &lt;/div>
     `;
@@ -3047,6 +3055,9 @@ export class CoreGridElement extends HTMLElement {
       fragment.appendChild(rowEl);
     });
     container.appendChild(fragment);
+    if (this.$?.scroll) {
+      container.scrollLeft = this.$.scroll.scrollLeft;
+    }
   }
 
   /** @private */
@@ -3328,6 +3339,10 @@ export class CoreGridElement extends HTMLElement {
   #applyPinnedOffsets() {
     this.state.pinnedOffsets = { left: {}, right: {} };
     const headerCells = Array.from(this.$.header.querySelectorAll('.grid-header-cell'));
+    /** Cells in split panes are already laid out — sticky offsets would double-shift them. */
+    const isSplitPaneCell = (cell) => cell.closest(
+      '.grid-header-left, .grid-header-right, .grid-footer-left, .grid-footer-right'
+    );
     const leftCells = headerCells.filter((cell) => cell.dataset.pinned === 'left');
     let leftOffset = 0;
     leftCells.forEach((cell) => {
@@ -3335,8 +3350,13 @@ export class CoreGridElement extends HTMLElement {
       if (cell.dataset.field) {
         this.state.pinnedOffsets.left[cell.dataset.field] = leftOffset;
       }
-      cell.style.left = `${leftOffset}px`;
-      cell.style.right = '';
+      if (!isSplitPaneCell(cell)) {
+        cell.style.left = `${leftOffset}px`;
+        cell.style.right = '';
+      } else {
+        cell.style.left = '';
+        cell.style.right = '';
+      }
       leftOffset += width;
     });
     const rightCells = headerCells.filter((cell) => cell.dataset.pinned === 'right').reverse();
@@ -3346,8 +3366,13 @@ export class CoreGridElement extends HTMLElement {
       if (cell.dataset.field) {
         this.state.pinnedOffsets.right[cell.dataset.field] = rightOffset;
       }
-      cell.style.right = `${rightOffset}px`;
-      cell.style.left = '';
+      if (!isSplitPaneCell(cell)) {
+        cell.style.right = `${rightOffset}px`;
+        cell.style.left = '';
+      } else {
+        cell.style.right = '';
+        cell.style.left = '';
+      }
       rightOffset += width;
     });
     const centerCells = headerCells.filter((cell) => !cell.dataset.pinned);
@@ -3356,8 +3381,8 @@ export class CoreGridElement extends HTMLElement {
       cell.style.right = '';
     });
     if (this.$?.root) {
-      this.$.root.style.setProperty('--core-grid-pinned-left-width', `${leftOffset}px`);
-      this.$.root.style.setProperty('--core-grid-pinned-right-width', `${rightOffset}px`);
+      this.$.root.style.setProperty('--my-grid-pinned-left-width', `${leftOffset}px`);
+      this.$.root.style.setProperty('--my-grid-pinned-right-width', `${rightOffset}px`);
     }
   }
 
@@ -3672,8 +3697,8 @@ export class CoreGridElement extends HTMLElement {
       const rowIndex = startIndex + rowOffset;
       fragment.appendChild(this.#renderRow(row, rowIndex));
     });
-    // Apply precise offset including extra detail heights above
-    this.$.virtual.style.cssText = `transform: translateY(${offsetY}px);`;
+    // Padding instead of transform: transform breaks position:sticky on pinned columns.
+    this.$.virtual.style.cssText = getOffsetStyle(offsetY);
     this.$.virtual.innerHTML = '';
     this.$.virtual.appendChild(fragment);
     this.#renderFrozenRows();
@@ -4286,13 +4311,24 @@ export class CoreGridElement extends HTMLElement {
 
   #decoratePinnedCell(cell, column, rightBoundary) {
     cell.dataset.pinned = column.pinned || '';
+    const inSplitPane = cell.closest(
+      '.grid-header-left, .grid-header-right, .grid-footer-left, .grid-footer-right'
+    );
     if (column.pinned === 'left') {
       cell.classList.add('pinned-left');
-      cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
+      if (!inSplitPane) {
+        cell.style.left = `${this.state.pinnedOffsets.left[column.field] || 0}px`;
+      } else {
+        cell.style.left = '';
+      }
       cell.style.right = '';
     } else if (column.pinned === 'right') {
       cell.classList.add('pinned-right');
-      cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
+      if (!inSplitPane) {
+        cell.style.right = `${this.state.pinnedOffsets.right[column.field] || 0}px`;
+      } else {
+        cell.style.right = '';
+      }
       cell.style.left = '';
       if (column.field === rightBoundary) {
         cell.classList.add('pin-right-boundary');
@@ -4726,7 +4762,7 @@ export class CoreGridElement extends HTMLElement {
 </div>
 
 <nav>
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getOffsetStyleFromIndex">getOffsetStyleFromIndex</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
 </nav>
 
 <br class="clear">

@@ -1,13 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import '../src/index.js'; // defines <core-grid>
+import '../src/index.js'; // defines <my-grid>
 import * as exportService from '../src/services/export-service.js';
 
 const nextTick = () => new Promise((r) => setTimeout(r, 0));
 
 const makeGrid = () => {
-  const el = document.createElement('core-grid');
+  const el = document.createElement('my-grid');
   document.body.appendChild(el);
   el.setConfig({
     columns: [
@@ -30,7 +30,7 @@ const makeGrid = () => {
   return el;
 };
 
-describe('<core-grid> grouping API/events/export', () => {
+describe('<my-grid> grouping API/events/export', () => {
   test('persistance expandedKeys via setExpandedKeys/getExpandedKeys', async () => {
     const grid = makeGrid();
     await nextTick();

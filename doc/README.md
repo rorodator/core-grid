@@ -29,7 +29,7 @@ doc/
   assets/
     css/site.css
     js/doc-common.js      Navigation, thème/langue grilles
-    vendor/core-grid.js   Copié depuis dist/
+    vendor/my-grid.js   Copié depuis dist/
 ```
 
 ## Thème & langue des grilles

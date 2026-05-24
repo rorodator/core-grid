@@ -1,4 +1,4 @@
-export const ROW_NUMBER_FIELD = '__core_grid_row_number__';
+export const ROW_NUMBER_FIELD = '__my_grid_row_number__';
 
 /**
  * Injects configured feature columns (row numbers, etc.) into the column model.

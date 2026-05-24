@@ -518,41 +518,41 @@ localeSelect.addEventListener('change', (event) => {
 });
 
 const lightTheme = {
-  '--core-grid-bg': '#fafafa',
-  '--core-grid-header-bg': '#e1e5ec',
-  '--core-grid-header-color': '#0d1117',
-  '--core-grid-row-bg': '#ffffff',
-  '--core-grid-row-alt-bg': '#f3f4f6',
-  '--core-grid-border-color': '#d0d7e3',
-  '--core-grid-accent': '#2563eb',
-  '--core-grid-row-hover-bg': '#e8ecf5',
-  '--core-grid-row-selected-bg': '#dbeafe',
-  '--core-grid-pin-color': '#2563eb',
-  '--core-grid-filter-bg': '#ffffff',
-  '--core-grid-filter-color': '#0d1117',
-  '--core-grid-filter-border': '#cbd5f5',
-  '--core-grid-pin-popover-bg': '#ffffff',
-  '--core-grid-pin-popover-color': '#0d1117',
-  '--core-grid-pin-popover-border': '#d0d7e3'
+  '--my-grid-bg': '#fafafa',
+  '--my-grid-header-bg': '#e1e5ec',
+  '--my-grid-header-color': '#0d1117',
+  '--my-grid-row-bg': '#ffffff',
+  '--my-grid-row-alt-bg': '#f3f4f6',
+  '--my-grid-border-color': '#d0d7e3',
+  '--my-grid-accent': '#2563eb',
+  '--my-grid-row-hover-bg': '#e8ecf5',
+  '--my-grid-row-selected-bg': '#dbeafe',
+  '--my-grid-pin-color': '#2563eb',
+  '--my-grid-filter-bg': '#ffffff',
+  '--my-grid-filter-color': '#0d1117',
+  '--my-grid-filter-border': '#cbd5f5',
+  '--my-grid-pin-popover-bg': '#ffffff',
+  '--my-grid-pin-popover-color': '#0d1117',
+  '--my-grid-pin-popover-border': '#d0d7e3'
 };
 
 const darkTheme = {
-  '--core-grid-bg': '#0f172a',
-  '--core-grid-header-bg': '#1e293b',
-  '--core-grid-header-color': '#f8fafc',
-  '--core-grid-row-bg': '#101828',
-  '--core-grid-row-alt-bg': '#0b1220',
-  '--core-grid-row-hover-bg': '#1f2a3f',
-  '--core-grid-row-selected-bg': '#1d355b',
-  '--core-grid-border-color': '#334155',
-  '--core-grid-accent': '#60a5fa',
-  '--core-grid-pin-color': '#60a5fa',
-  '--core-grid-filter-bg': '#0f172a',
-  '--core-grid-filter-color': '#f8fafc',
-  '--core-grid-filter-border': '#334155',
-  '--core-grid-pin-popover-bg': '#1e293b',
-  '--core-grid-pin-popover-color': '#f8fafc',
-  '--core-grid-pin-popover-border': '#334155'
+  '--my-grid-bg': '#0f172a',
+  '--my-grid-header-bg': '#1e293b',
+  '--my-grid-header-color': '#f8fafc',
+  '--my-grid-row-bg': '#101828',
+  '--my-grid-row-alt-bg': '#0b1220',
+  '--my-grid-row-hover-bg': '#1f2a3f',
+  '--my-grid-row-selected-bg': '#1d355b',
+  '--my-grid-border-color': '#334155',
+  '--my-grid-accent': '#60a5fa',
+  '--my-grid-pin-color': '#60a5fa',
+  '--my-grid-filter-bg': '#0f172a',
+  '--my-grid-filter-color': '#f8fafc',
+  '--my-grid-filter-border': '#334155',
+  '--my-grid-pin-popover-bg': '#1e293b',
+  '--my-grid-pin-popover-color': '#f8fafc',
+  '--my-grid-pin-popover-border': '#334155'
 };
 
 themeSelect.addEventListener('change', (event) => {

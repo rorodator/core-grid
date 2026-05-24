@@ -44,14 +44,16 @@
 
     <section>
         <article><h1>MyGRID Custom Element</h1>
-<p>Grille HTML hautes performances, livrée sous forme de CustomElement (<code>&lt;core-grid&gt;</code>) visant des cas d'usage financiers exigeants.</p>
+<p>Grille HTML hautes performances, livrée sous forme de CustomElement (<code>&lt;my-grid&gt;</code>) visant des cas d'usage financiers exigeants.</p>
 <h2>Scripts</h2>
 <ul>
 <li><code>npm run dev</code> : lance Webpack Dev Server avec la page de démonstration (<code>demo/</code>).</li>
-<li><code>npm run build</code> : produit <code>dist/core-grid.js</code> (bundle ES module) et <code>dist/core-grid.debug.js</code>.</li>
+<li><code>npm run build</code> : produit <code>dist/my-grid.js</code> (bundle ES module) et <code>dist/my-grid.debug.js</code>.</li>
 <li><code>npm run test</code> : exécute la suite Jest (unitaires).</li>
 <li><code>npm run lint</code> : vérifie le code avec ESLint.</li>
 <li><code>npm run docs</code> : génère la documentation JSDoc HTML dans <code>./docs</code>.</li>
+<li><code>npm run doc:prepare</code> : build + copie <code>my-grid.js</code> dans <code>doc/assets/vendor/</code>.</li>
+<li><code>npm run doc:serve</code> : sert le site statique <code>doc/</code> sur le port 4173.</li>
 </ul>
 <h2>Structure</h2>
 <ul>
@@ -60,10 +62,12 @@
 <li><code>index.html</code> : page de test minimale chargée directement depuis <code>dist/</code>.</li>
 <li><code>tests/</code> : tests unitaires + helpers.</li>
 <li><code>dist/</code> : bundles générés (non versionnés).</li>
+<li><code>doc/</code> : documentation statique (site HTML arborescent, demos live).</li>
+<li><code>docs/</code> : référence JSDoc générée (<code>npm run docs</code>).</li>
 </ul>
 <h2>Utilisation rapide</h2>
-<pre class="prettyprint source lang-html"><code>&lt;script type=&quot;module&quot; src=&quot;./dist/core-grid.js&quot;>&lt;/script>
-&lt;core-grid id=&quot;portfolio-grid&quot;>&lt;/core-grid>
+<pre class="prettyprint source lang-html"><code>&lt;script type=&quot;module&quot; src=&quot;./dist/my-grid.js&quot;>&lt;/script>
+&lt;my-grid id=&quot;portfolio-grid&quot;>&lt;/my-grid>
 &lt;script type=&quot;module&quot;>
   const grid = document.getElementById('portfolio-grid');
   grid.setConfig({
@@ -124,8 +128,8 @@ grid.addEventListener('sort-request', ({ detail }) => {
 <h2>Thèmes &amp; tokens</h2>
 <ul>
 <li>Presets : <code>grid.setThemePreset('light' | 'dark' | 'bnp')</code>.</li>
-<li>Tokens spacing/typography : <code>--core-grid-spacing-xs|sm|md|lg</code>, <code>--core-grid-line-height</code>, <code>--core-grid-radius-sm|md</code>, etc.</li>
-<li>Override fin : <code>grid.setTheme({ '--core-grid-accent': '#2563eb' })</code>.</li>
+<li>Tokens spacing/typography : <code>--my-grid-spacing-xs|sm|md|lg</code>, <code>--my-grid-line-height</code>, <code>--my-grid-radius-sm|md</code>, etc.</li>
+<li>Override fin : <code>grid.setTheme({ '--my-grid-accent': '#2563eb' })</code>.</li>
 </ul>
 <h2>Édition avancée</h2>
 <ul>
@@ -181,11 +185,11 @@ grid.addEventListener('data-request', async ({ detail }) => {
 <li>Chaque colonne peut définir <code>pinned: 'left' | 'right'</code>. Les colonnes épinglées restent visibles et utilisent <code>position: sticky</code>.</li>
 <li><code>columnPinning.enabled</code> contrôle l’accès global. <code>columnPinning.allowedPositions</code> accepte <code>none</code>, <code>left</code>, <code>right</code> ou <code>both</code> pour limiter les côtés disponibles, tandis que <code>defaultPosition</code> choisit le côté utilisé par défaut par l’icône de pin.</li>
 <li>L’icône d’épingle déclenche un menu lorsque plusieurs actions sont possibles (pin gauche/droite, dépinglage). Si une seule action est autorisée, elle est appliquée immédiatement.</li>
-<li>L’API émet <code>column-pin-change</code> lors de chaque pin/unpin (<code>detail: { field, pinned: 'left' | 'right' | null }</code>). Les thèmes peuvent personnaliser les popovers via <code>--core-grid-pin-popover-*</code>.</li>
+<li>L’API émet <code>column-pin-change</code> lors de chaque pin/unpin (<code>detail: { field, pinned: 'left' | 'right' | null }</code>). Les thèmes peuvent personnaliser les popovers via <code>--my-grid-pin-popover-*</code>.</li>
 <li><code>enablePinning: false</code> sur une colonne « verrouille » son statut : elle peut être réordonnée, mais ne changera jamais de zone (ni via drag-and-drop, ni via API). Utile pour des colonnes critiques (clé primaire, boutons d’actions).</li>
 <li>Une icône d’épingle apparaît dans l’en-tête pour chaque colonne autorisée : elle indique visuellement la pin-capability et permet un pin/unpin rapide.</li>
 <li>API : <code>grid.pinColumn(field, 'left' | 'right')</code>, <code>grid.unpinColumn(field)</code>. Le drag-and-drop d’une colonne sur une colonne épinglée adopte automatiquement la zone correspondante, dans la limite des colonnes autorisées.</li>
-<li>Les thèmes peuvent ajuster <code>--core-grid-pin-color</code> (ainsi que <code>--core-grid-filter-*</code>) pour harmoniser les popovers et colonnes pinned.</li>
+<li>Les thèmes peuvent ajuster <code>--my-grid-pin-color</code> (ainsi que <code>--my-grid-filter-*</code>) pour harmoniser les popovers et colonnes pinned.</li>
 <li>Sélection : <code>selection.showCheckboxes</code> ajoute une colonne dédiée (automatiquement épinglée à gauche) avec case à cocher “select all”. <code>selection.primaryKey</code> ou <code>selection.keyGetter(row)</code> déterminent la clé primaire. API associée : <code>grid.selectAllRows()</code>, <code>grid.clearSelection()</code>, <code>grid.getSelectedKeys()</code>, <code>grid.setSelectionKeyGetter(fn)</code>.</li>
 <li>Un indicateur optionnel (<code>diagnostics.visible</code>) s’affiche sous la table : par défaut il indique le nombre de lignes disponibles vs filtrées et peut être personnalisé via <code>diagnostics.formatter({ displayedRows, totalRows, pagination, filteredRows, filtered })</code>.</li>
 <li>Une toolbar intégrée peut être activée via <code>toolbar.visible: true</code> (boutons CSV/XLS alignés à droite) et contrôlée à chaud via <code>grid.showToolbar()</code> / <code>grid.hideToolbar()</code>.</li>
@@ -245,10 +249,10 @@ API: <code>grid.export({ type: 'csv' | 'xls', scope: 'all' | 'page' | 'selection
 <ul>
 <li>Variables CSS dédiées (surchargées via <code>grid.setTheme({...})</code>):
 <ul>
-<li><code>--core-grid-group-bg</code>, <code>--core-grid-group-label-color</code>, <code>--core-grid-group-caret-color</code></li>
-<li><code>--core-grid-group-panel-bg</code>, <code>--core-grid-group-panel-border</code>, <code>--core-grid-group-dropzone-border</code>, <code>--core-grid-group-placeholder-color</code></li>
-<li><code>--core-grid-group-chip-bg</code>, <code>--core-grid-group-chip-color</code>, <code>--core-grid-group-chip-border</code>, <code>--core-grid-group-chip-hover-border</code></li>
-<li><code>--core-grid-group-pinned-bg</code>, <code>--core-grid-group-select-border</code>, <code>--core-grid-group-select-outline</code></li>
+<li><code>--my-grid-group-bg</code>, <code>--my-grid-group-label-color</code>, <code>--my-grid-group-caret-color</code></li>
+<li><code>--my-grid-group-panel-bg</code>, <code>--my-grid-group-panel-border</code>, <code>--my-grid-group-dropzone-border</code>, <code>--my-grid-group-placeholder-color</code></li>
+<li><code>--my-grid-group-chip-bg</code>, <code>--my-grid-group-chip-color</code>, <code>--my-grid-group-chip-border</code>, <code>--my-grid-group-chip-hover-border</code></li>
+<li><code>--my-grid-group-pinned-bg</code>, <code>--my-grid-group-select-border</code>, <code>--my-grid-group-select-outline</code></li>
 </ul>
 </li>
 </ul>
@@ -415,9 +419,9 @@ grid.export({ type: 'csv', scope: 'all' });
 <li>
 <p>Thème (tokens CSS):</p>
 <ul>
-<li><code>--core-grid-detail-bg</code>, <code>--core-grid-detail-border</code>, <code>--core-grid-detail-radius</code>, <code>--core-grid-detail-padding</code></li>
-<li><code>--core-grid-detail-skeleton-color</code>, <code>--core-grid-detail-skeleton-radius</code></li>
-<li><code>--core-grid-detail-anim-in</code>, <code>--core-grid-detail-anim-out</code></li>
+<li><code>--my-grid-detail-bg</code>, <code>--my-grid-detail-border</code>, <code>--my-grid-detail-radius</code>, <code>--my-grid-detail-padding</code></li>
+<li><code>--my-grid-detail-skeleton-color</code>, <code>--my-grid-detail-skeleton-radius</code></li>
+<li><code>--my-grid-detail-anim-in</code>, <code>--my-grid-detail-anim-out</code></li>
 </ul>
 </li>
 <li>
@@ -562,7 +566,7 @@ grid.registerEditor('priority', ({ value, commit, cancel }) => {
 </div>
 
 <nav>
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="ConfigManager_ConfigManager.html">ConfigManager</a></li><li><a href="DataController.html">DataController</a></li><li><a href="EditHistory.html">EditHistory</a></li><li><a href="FilterOperatorRegistry.html">FilterOperatorRegistry</a></li><li><a href="FilterRendererRegistry.html">FilterRendererRegistry</a></li><li><a href="GridLogger_GridLogger.html">GridLogger</a></li><li><a href="PaginationController.html">PaginationController</a></li><li><a href="SelectionController.html">SelectionController</a></li></ul><h3>Global</h3><ul><li><a href="global.html#LEVELS">LEVELS</a></li><li><a href="global.html#addFilterCloseButton">addFilterCloseButton</a></li><li><a href="global.html#buildDataset">buildDataset</a></li><li><a href="global.html#cloneValue">cloneValue</a></li><li><a href="global.html#compareValues">compareValues</a></li><li><a href="global.html#computeColumnSummary">computeColumnSummary</a></li><li><a href="global.html#computeVirtualRange">computeVirtualRange</a></li><li><a href="global.html#createElement">createElement</a></li><li><a href="global.html#createFilterActions">createFilterActions</a></li><li><a href="global.html#deepMerge">deepMerge</a></li><li><a href="global.html#defaultConfig">defaultConfig</a></li><li><a href="global.html#defaultLabelsByLocale">defaultLabelsByLocale</a></li><li><a href="global.html#deriveOptionsFromRows">deriveOptionsFromRows</a></li><li><a href="global.html#exportData">exportData</a></li><li><a href="global.html#exportToCSV">exportToCSV</a></li><li><a href="global.html#exportToXLS">exportToXLS</a></li><li><a href="global.html#getOffsetStyle">getOffsetStyle</a></li><li><a href="global.html#getOffsetStyleFromIndex">getOffsetStyleFromIndex</a></li><li><a href="global.html#getThemePreset">getThemePreset</a></li><li><a href="global.html#hasFilterValue">hasFilterValue</a></li><li><a href="global.html#injectFeatureColumns">injectFeatureColumns</a></li><li><a href="global.html#isFeatureColumn">isFeatureColumn</a></li><li><a href="global.html#isPlainObject">isPlainObject</a></li><li><a href="global.html#isValueSelected">isValueSelected</a></li><li><a href="global.html#normalizeOptions">normalizeOptions</a></li><li><a href="global.html#parseClipboardTsv">parseClipboardTsv</a></li><li><a href="global.html#registerDateRangeFilter">registerDateRangeFilter</a></li><li><a href="global.html#registerDefaultFilterRenderers">registerDefaultFilterRenderers</a></li><li><a href="global.html#registerMultiSelectFilter">registerMultiSelectFilter</a></li><li><a href="global.html#registerNumericRangeFilter">registerNumericRangeFilter</a></li><li><a href="global.html#registerOptionsFilter">registerOptionsFilter</a></li><li><a href="global.html#registerSimpleMultiSelectFilter">registerSimpleMultiSelectFilter</a></li><li><a href="global.html#resolveSummaryValue">resolveSummaryValue</a></li><li><a href="global.html#rowsToTsv">rowsToTsv</a></li><li><a href="global.html#stringifyClipboardValue">stringifyClipboardValue</a></li><li><a href="global.html#themePresets">themePresets</a></li><li><a href="global.html#toggleValueInSet">toggleValueInSet</a></li></ul>
 </nav>
 
 <br class="clear">

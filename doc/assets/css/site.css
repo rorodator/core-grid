@@ -219,13 +219,13 @@ h3 { font-size: 1.05rem; margin-top: 28px; }
   margin: 12px 0 20px;
   min-height: 320px;
 }
-.doc-playground core-grid {
+.doc-playground my-grid {
   display: block;
   height: 460px;
   width: 100%;
   min-height: 460px;
 }
-.doc-playground.tall core-grid { height: 520px; min-height: 520px; }
+.doc-playground.tall my-grid { height: 520px; min-height: 520px; }
 
 .doc-code {
   margin: 16px 0 28px;

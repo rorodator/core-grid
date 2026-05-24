@@ -14,7 +14,7 @@
     <style>
       body { font-family: system-ui, sans-serif; margin: 24px; background: #f5f6fa; }
       .controls { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
-      core-grid { display: block; height: 560px; background: #fff; border-radius: 8px; }
+      my-grid { display: block; height: 560px; background: #fff; border-radius: 8px; }
       #log { font-family: monospace; white-space: pre-wrap; background: #111; color: #0f0; padding: 12px; border-radius: 6px; margin-top: 12px; }
     </style>
   </head>
@@ -24,9 +24,9 @@
       <label>Lignes <input id="size" type="number" value="100000" min="1000" step="1000" /></label>
       <button id="run">Lancer</button>
     </div>
-    <core-grid id="grid"></core-grid>
+    <my-grid id="grid"></my-grid>
     <pre id="log"></pre>
-    <script type="module" src="../dist/core-grid.js"></script>
+    <script type="module" src="../dist/my-grid.js"></script>
     <script type="module" src="./benchmark.js"></script>
   </body>
 </html>

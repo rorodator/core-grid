@@ -16,7 +16,7 @@ import { injectFeatureColumns, isFeatureColumn } from './config/feature-columns.
 import { EditHistory } from './services/edit-history.js';
 import { rowsToTsv, parseClipboardTsv } from './services/clipboard-service.js';
 
-const SELECTION_FIELD = '__core_grid_selection__';
+const SELECTION_FIELD = '__my_grid_selection__';
 const SELECTION_COLUMN_WIDTH = 44;
 
 const template = document.createElement('template');
@@ -61,7 +61,7 @@ template.innerHTML = `
   </div>
 `;
 
-export class CoreGridElement extends HTMLElement {
+export class MyGridElement extends HTMLElement {
   static get observedAttributes() {
     return ['data', 'columns'];
   }
@@ -2225,7 +2225,7 @@ export class CoreGridElement extends HTMLElement {
     if (this.$?.header) {
       const headerHeight = this.$.header.offsetHeight;
       if (headerHeight) {
-        this.$.root.style.setProperty('--core-grid-header-height', `${headerHeight}px`);
+        this.$.root.style.setProperty('--my-grid-header-height', `${headerHeight}px`);
       }
     }
     this.#applyPinnedOffsets();
@@ -2337,7 +2337,7 @@ export class CoreGridElement extends HTMLElement {
       chip.addEventListener('dragstart', (event) => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', field);
-        event.dataTransfer.setData('core-grid-origin', 'group-chip');
+        event.dataTransfer.setData('my-grid-origin', 'group-chip');
         chip.classList.add('dragging');
       });
       chip.addEventListener('dragend', () => {
@@ -3353,8 +3353,8 @@ export class CoreGridElement extends HTMLElement {
       cell.style.right = '';
     });
     if (this.$?.root) {
-      this.$.root.style.setProperty('--core-grid-pinned-left-width', `${leftOffset}px`);
-      this.$.root.style.setProperty('--core-grid-pinned-right-width', `${rightOffset}px`);
+      this.$.root.style.setProperty('--my-grid-pinned-left-width', `${leftOffset}px`);
+      this.$.root.style.setProperty('--my-grid-pinned-right-width', `${rightOffset}px`);
     }
   }
 

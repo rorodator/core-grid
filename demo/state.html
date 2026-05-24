@@ -33,14 +33,14 @@
       .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
       button { padding: 8px 12px; cursor: pointer; }
       #state { font-family: monospace; font-size: 11px; white-space: pre-wrap; max-height: 70vh; overflow: auto; }
-      core-grid { display: block; min-height: 520px; }
+      my-grid { display: block; min-height: 520px; }
     </style>
   </head>
   <body>
     <h1>Persistance d'état (getState / setState)</h1>
     <div class="layout">
       <div class="panel">
-        <core-grid id="grid"></core-grid>
+        <my-grid id="grid"></my-grid>
       </div>
       <div class="panel">
         <div class="actions">
@@ -52,7 +52,7 @@
         <pre id="state"></pre>
       </div>
     </div>
-    <script type="module" src="../dist/core-grid.js"></script>
+    <script type="module" src="../dist/my-grid.js"></script>
     <script type="module" src="./state.js"></script>
   </body>
 </html>

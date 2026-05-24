@@ -10,7 +10,7 @@
 <div class="doc-main"><header class="doc-header" id="header"></header>
 <article class="doc-content">
 <p class="doc-lead">
-  MyGRID is structured in layers around the <code>&lt;core-grid&gt;</code> Custom Element. The public API
+  MyGRID is structured in layers around the <code>&lt;my-grid&gt;</code> Custom Element. The public API
   lives on the element; internal controllers and services keep concerns separated while avoiding
   over-fragmentation for integrators.
 </p>
@@ -18,7 +18,7 @@
 <h2>Layers</h2>
 <table class="doc-table">
 <tr><th>Layer</th><th>Role</th></tr>
-<tr><td><code>grid-element.js</code></td><td>Shadow DOM UI, orchestration, public methods, events</td></tr>
+<tr><td><code>my-grid-element.js</code></td><td>Shadow DOM UI, orchestration, public methods, events</td></tr>
 <tr><td>Controllers</td><td>Data, pagination, selection — stateful domain logic</td></tr>
 <tr><td>Services</td><td>Virtual scroll, export, clipboard, filter/editor registries</td></tr>
 <tr><td>ConfigManager</td><td>Configuration merge, i18n labels, CSS theme tokens</td></tr>
@@ -32,12 +32,12 @@
 </p>
 
 <p class="doc-demo-hint">200 rows · managed sort/filter — try column headers.</p>
-<div class="doc-playground"><core-grid id="demo"></core-grid></div>
+<div class="doc-playground"><my-grid id="demo"></my-grid></div>
 <div id="code-blocks"></div>
 <div class="doc-footer"><a href="../index.html">← Home</a></div>
 </article></div></div>
 <script type="module">
-import '../assets/vendor/core-grid.js';
+import '../assets/vendor/my-grid.js';
 import { initDocPage, mountGrid, renderCodeBlocks } from '../assets/js/doc-common.js';
 initDocPage({ title: 'Architecture', page: 'concepts/architecture' });
 mountGrid('demo', { sortMode: 'managed', filterMode: 'managed' });

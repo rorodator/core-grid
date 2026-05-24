@@ -14,8 +14,8 @@ describe('feature-columns', () => {
 
 describe('theme-presets', () => {
   it('expose light/dark/bnp', () => {
-    expect(getThemePreset('light')['--core-grid-accent']).toBe('#2563eb');
-    expect(getThemePreset('bnp')['--core-grid-accent']).toBe('#00915a');
+    expect(getThemePreset('light')['--my-grid-accent']).toBe('#2563eb');
+    expect(getThemePreset('bnp')['--my-grid-accent']).toBe('#00915a');
     expect(getThemePreset('unknown')).toBeNull();
   });
 });

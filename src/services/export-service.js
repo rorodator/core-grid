@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 
-const DEFAULT_FILENAME = 'core-grid-export';
+const DEFAULT_FILENAME = 'my-grid-export';
 
 const triggerDownload = (blob, filename) => {
   const link = document.createElement('a');

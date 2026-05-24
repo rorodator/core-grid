@@ -1,6 +1,6 @@
 /node_modules
 /dist/*
-!/dist/core-grid.js
+!/dist/my-grid.js
 /.cache
 /.DS_Store
 /coverage

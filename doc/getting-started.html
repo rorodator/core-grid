@@ -24,15 +24,15 @@
         <p>Install dependencies, compile the grid, and copy the bundle into the documentation assets folder.</p>
         <div class="doc-code"><div class="doc-code-header">Terminal</div><pre>npm install
 npm run build
-npm run doc:prepare   # copies dist/core-grid.js → doc/assets/vendor/</pre></div>
+npm run doc:prepare   # copies dist/my-grid.js → doc/assets/vendor/</pre></div>
 
         <h2>2. Minimal HTML</h2>
-        <p>The grid depends on the <code>xlsx</code> package for Excel export — declare it in an import map, then load <code>core-grid.js</code>.</p>
+        <p>The grid depends on the <code>xlsx</code> package for Excel export — declare it in an import map, then load <code>my-grid.js</code>.</p>
         <div class="doc-code"><div class="doc-code-header">index.html</div><pre>&lt;script type="importmap"&gt;
   { "imports": { "xlsx": "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mjs" } }
 &lt;/script&gt;
-&lt;script type="module" src="./assets/vendor/core-grid.js"&gt;&lt;/script&gt;
-&lt;core-grid id="grid"&gt;&lt;/core-grid&gt;
+&lt;script type="module" src="./assets/vendor/my-grid.js"&gt;&lt;/script&gt;
+&lt;my-grid id="grid"&gt;&lt;/my-grid&gt;
 &lt;script type="module"&gt;
   const grid = document.getElementById('grid');
   grid.setConfig({
@@ -48,7 +48,7 @@ npm run doc:prepare   # copies dist/core-grid.js → doc/assets/vendor/</pre></d
         <p class="doc-demo-hint">200 rows by default — vertical virtual scroll. 17 columns for horizontal scroll. Toggle pagination below.</p>
         <div id="demo-actions" class="doc-demo-bar"></div>
         <p id="demo-status" class="doc-demo-status"></p>
-        <div class="doc-playground"><core-grid id="demo-grid"></core-grid></div>
+        <div class="doc-playground"><my-grid id="demo-grid"></my-grid></div>
         <div id="code-blocks"></div>
 
         <h2>Serve the documentation</h2>
@@ -60,7 +60,7 @@ npm run doc:prepare   # copies dist/core-grid.js → doc/assets/vendor/</pre></d
     </div>
   </div>
   <script type="module">
-    import './assets/vendor/core-grid.js';
+    import './assets/vendor/my-grid.js';
     import { initDocPage, mountGrid, renderDemoActions, setDemoStatus, renderCodeBlocks } from './assets/js/doc-common.js';
     initDocPage({ title: 'Getting started', page: 'getting-started' });
     const grid = mountGrid('demo-grid');

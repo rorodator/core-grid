@@ -1,69 +1,69 @@
 export const baseStyles = `
 :host {
-  --core-grid-font-family: 'Inter', system-ui, sans-serif;
-  --core-grid-bg: #0b0c0f;
-  --core-grid-header-bg: #15171c;
-  --core-grid-header-color: #f6f6f6;
-  --core-grid-header-height: 48px;
-  --core-grid-row-bg: #111218;
-  --core-grid-row-alt-bg: #0d0e13;
-  --core-grid-row-hover-bg: #1d1f27;
-  --core-grid-row-selected-bg: #192b25;
-  --core-grid-border-color: #232531;
-  --core-grid-accent: #1ad1a5;
-  --core-grid-pin-color: var(--core-grid-accent);
-  --core-grid-warning: #f5a524;
-  --core-grid-filter-bg: #0a0b10;
-  --core-grid-filter-color: #f6f6f6;
-  --core-grid-filter-border: #2f3241;
-  --core-grid-pin-popover-bg: var(--core-grid-filter-bg);
-  --core-grid-pin-popover-color: var(--core-grid-filter-color);
-  --core-grid-pin-popover-border: var(--core-grid-filter-border);
+  --my-grid-font-family: 'Inter', system-ui, sans-serif;
+  --my-grid-bg: #0b0c0f;
+  --my-grid-header-bg: #15171c;
+  --my-grid-header-color: #f6f6f6;
+  --my-grid-header-height: 48px;
+  --my-grid-row-bg: #111218;
+  --my-grid-row-alt-bg: #0d0e13;
+  --my-grid-row-hover-bg: #1d1f27;
+  --my-grid-row-selected-bg: #192b25;
+  --my-grid-border-color: #232531;
+  --my-grid-accent: #1ad1a5;
+  --my-grid-pin-color: var(--my-grid-accent);
+  --my-grid-warning: #f5a524;
+  --my-grid-filter-bg: #0a0b10;
+  --my-grid-filter-color: #f6f6f6;
+  --my-grid-filter-border: #2f3241;
+  --my-grid-pin-popover-bg: var(--my-grid-filter-bg);
+  --my-grid-pin-popover-color: var(--my-grid-filter-color);
+  --my-grid-pin-popover-border: var(--my-grid-filter-border);
   /* Grouping theming */
-  --core-grid-group-bg: #1a1a1a0d;
-  --core-grid-group-border: #2a2d3a;
-  --core-grid-group-label-color: var(--core-grid-header-color);
-  --core-grid-group-caret-color: var(--core-grid-header-color);
-  --core-grid-group-panel-bg: var(--core-grid-bg);
-  --core-grid-group-panel-border: var(--core-grid-border-color);
-  --core-grid-group-dropzone-border: var(--core-grid-border-color);
-  --core-grid-group-placeholder-color: #b0b9d0;
-  --core-grid-group-chip-bg: transparent;
-  --core-grid-group-chip-color: var(--core-grid-header-color);
-  --core-grid-group-chip-border: var(--core-grid-border-color);
-  --core-grid-group-chip-hover-border: var(--core-grid-accent);
-  --core-grid-group-pinned-bg: var(--core-grid-row-bg);
-  --core-grid-group-select-border: var(--core-grid-border-color);
-  --core-grid-group-select-outline: var(--core-grid-accent);
-  --core-grid-font-size: 13px;
-  --core-grid-line-height: 1.4;
-  --core-grid-spacing-xs: 4px;
-  --core-grid-spacing-sm: 8px;
-  --core-grid-spacing-md: 12px;
-  --core-grid-spacing-lg: 16px;
-  --core-grid-radius-sm: 4px;
-  --core-grid-radius-md: 6px;
-  --core-grid-pinned-left-width: 0px;
-  --core-grid-pinned-right-width: 0px;
+  --my-grid-group-bg: #1a1a1a0d;
+  --my-grid-group-border: #2a2d3a;
+  --my-grid-group-label-color: var(--my-grid-header-color);
+  --my-grid-group-caret-color: var(--my-grid-header-color);
+  --my-grid-group-panel-bg: var(--my-grid-bg);
+  --my-grid-group-panel-border: var(--my-grid-border-color);
+  --my-grid-group-dropzone-border: var(--my-grid-border-color);
+  --my-grid-group-placeholder-color: #b0b9d0;
+  --my-grid-group-chip-bg: transparent;
+  --my-grid-group-chip-color: var(--my-grid-header-color);
+  --my-grid-group-chip-border: var(--my-grid-border-color);
+  --my-grid-group-chip-hover-border: var(--my-grid-accent);
+  --my-grid-group-pinned-bg: var(--my-grid-row-bg);
+  --my-grid-group-select-border: var(--my-grid-border-color);
+  --my-grid-group-select-outline: var(--my-grid-accent);
+  --my-grid-font-size: 13px;
+  --my-grid-line-height: 1.4;
+  --my-grid-spacing-xs: 4px;
+  --my-grid-spacing-sm: 8px;
+  --my-grid-spacing-md: 12px;
+  --my-grid-spacing-lg: 16px;
+  --my-grid-radius-sm: 4px;
+  --my-grid-radius-md: 6px;
+  --my-grid-pinned-left-width: 0px;
+  --my-grid-pinned-right-width: 0px;
   /* Detail tokens */
-  --core-grid-detail-bg: transparent;
-  --core-grid-detail-border: transparent;
-  --core-grid-detail-radius: 0px;
-  --core-grid-detail-padding: 0px;
-  --core-grid-detail-skeleton-color: rgba(128,128,128,0.18);
-  --core-grid-detail-skeleton-radius: 4px;
+  --my-grid-detail-bg: transparent;
+  --my-grid-detail-border: transparent;
+  --my-grid-detail-radius: 0px;
+  --my-grid-detail-padding: 0px;
+  --my-grid-detail-skeleton-color: rgba(128,128,128,0.18);
+  --my-grid-detail-skeleton-radius: 4px;
   display: block;
-  font-family: var(--core-grid-font-family);
-  color: var(--core-grid-header-color);
+  font-family: var(--my-grid-font-family);
+  color: var(--my-grid-header-color);
   position: relative;
   contain: paint;
-  height: var(--core-grid-height, 480px);
+  height: var(--my-grid-height, 480px);
   min-height: 200px;
 }
 
 .grid-root {
-  background: var(--core-grid-bg);
-  border: 1px solid var(--core-grid-border-color);
+  background: var(--my-grid-bg);
+  border: 1px solid var(--my-grid-border-color);
   border-radius: 6px;
   display: flex;
   flex-direction: column;
@@ -92,30 +92,30 @@ export const baseStyles = `
   justify-content: flex-end;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--core-grid-border-color);
+  border-bottom: 1px solid var(--my-grid-border-color);
   gap: 8px;
   flex-shrink: 0;
 }
 
 .grid-toolbar button {
   background: transparent;
-  border: 1px solid var(--core-grid-border-color);
+  border: 1px solid var(--my-grid-border-color);
   border-radius: 4px;
-  color: var(--core-grid-header-color);
+  color: var(--my-grid-header-color);
   padding: 4px 8px;
   cursor: pointer;
 }
 
 .grid-toolbar button:hover {
-  border-color: var(--core-grid-accent);
-  color: var(--core-grid-accent);
+  border-color: var(--my-grid-accent);
+  color: var(--my-grid-accent);
 }
 
 .export-menu {
   position: absolute;
   min-width: 180px;
-  background: var(--core-grid-bg);
-  border: 1px solid var(--core-grid-border-color);
+  background: var(--my-grid-bg);
+  border: 1px solid var(--my-grid-border-color);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   padding: 6px;
@@ -129,16 +129,16 @@ export const baseStyles = `
 .export-menu button {
   width: 100%;
   text-align: left;
-  border: 1px solid var(--core-grid-border-color);
+  border: 1px solid var(--my-grid-border-color);
   background: transparent;
-  color: var(--core-grid-header-color);
+  color: var(--my-grid-header-color);
   padding: 4px 8px;
   border-radius: 4px;
 }
 
 .export-menu button:hover:not(:disabled) {
-  border-color: var(--core-grid-accent);
-  color: var(--core-grid-accent);
+  border-color: var(--my-grid-accent);
+  color: var(--my-grid-accent);
 }
 
 .grid-header {
@@ -153,8 +153,8 @@ export const baseStyles = `
   z-index: 20;
 }
 
-  background: var(--core-grid-header-bg);
-  border-bottom: 1px solid var(--core-grid-border-color);
+  background: var(--my-grid-header-bg);
+  border-bottom: 1px solid var(--my-grid-border-color);
   user-select: none;
   flex-shrink: 0;
 }
@@ -166,13 +166,13 @@ export const baseStyles = `
 }
 
 .grid-header-left {
-  width: var(--core-grid-pinned-left-width, auto);
-  max-width: var(--core-grid-pinned-left-width, none);
+  width: var(--my-grid-pinned-left-width, auto);
+  max-width: var(--my-grid-pinned-left-width, none);
 }
 
 .grid-header-right {
-  width: var(--core-grid-pinned-right-width, auto);
-  max-width: var(--core-grid-pinned-right-width, none);
+  width: var(--my-grid-pinned-right-width, auto);
+  max-width: var(--my-grid-pinned-right-width, none);
 }
 
 .grid-header-left .grid-header-cell.pinned-left,
@@ -211,15 +211,15 @@ export const baseStyles = `
 .grid-header-cell {
   flex: 1;
   padding: 6px 8px;
-  font-size: var(--core-grid-font-size);
+  font-size: var(--my-grid-font-size);
   font-weight: 600;
   display: flex;
   align-items: center;
   gap: 6px;
   position: relative;
-  border-right: 1px solid var(--core-grid-border-color);
+  border-right: 1px solid var(--my-grid-border-color);
   z-index: 1;
-  background: var(--core-grid-header-bg);
+  background: var(--my-grid-header-bg);
   box-sizing: border-box;
   cursor: grab;
   overflow: hidden;
@@ -263,7 +263,7 @@ export const baseStyles = `
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--core-grid-header-color);
+  color: var(--my-grid-header-color);
   display: flex;
   align-items: center;
   padding: 2px;
@@ -277,7 +277,7 @@ export const baseStyles = `
 }
 
 .filter-button.active {
-  color: var(--core-grid-accent);
+  color: var(--my-grid-accent);
 }
 
 .column-affordances {
@@ -299,15 +299,15 @@ export const baseStyles = `
   --cm-col-visible: 24px;
   --cm-col-pin: 96px;
   --cm-gap: 8px;
-  top: var(--core-grid-header-height, 48px);
+  top: var(--my-grid-header-height, 48px);
   bottom: 0;
   left: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--core-grid-bg);
-  color: var(--core-grid-header-color);
-  border: 1px solid var(--core-grid-border-color);
+  background: var(--my-grid-bg);
+  color: var(--my-grid-header-color);
+  border: 1px solid var(--my-grid-border-color);
   border-left: none;
   border-top: none;
   border-bottom: none;
@@ -336,11 +336,11 @@ export const baseStyles = `
   align-items: center;
   gap: var(--cm-gap);
   padding: 4px 4px 6px 4px;
-  background: linear-gradient(180deg, var(--core-grid-bg) 0%, var(--core-grid-bg) 70%, transparent 100%);
-  border-bottom: 1px solid var(--core-grid-border-color);
+  background: linear-gradient(180deg, var(--my-grid-bg) 0%, var(--my-grid-bg) 70%, transparent 100%);
+  border-bottom: 1px solid var(--my-grid-border-color);
   z-index: 1;
   font-size: 11px;
-  color: var(--core-grid-header-color);
+  color: var(--my-grid-header-color);
   opacity: .85;
 }
 .column-manager .cm-head-visible,
@@ -359,13 +359,13 @@ export const baseStyles = `
   align-items: center;
   gap: var(--cm-gap);
   padding: 6px 4px;
-  border: 1px solid var(--core-grid-border-color);
+  border: 1px solid var(--my-grid-border-color);
   border-radius: 6px;
   background: transparent;
 }
 .column-manager .cm-row.dragging {
   opacity: .8;
-  border-color: var(--core-grid-accent);
+  border-color: var(--my-grid-accent);
 }
 .column-manager .cm-drag {
   cursor: grab;
@@ -374,7 +374,7 @@ export const baseStyles = `
   opacity: .7;
 }
 .column-manager .cm-label {
-  font-size: var(--core-grid-font-size);
+  font-size: var(--my-grid-font-size);
 }
 .column-manager .cm-visible {
   width: 16px;
@@ -384,7 +384,7 @@ export const baseStyles = `
   width: var(--cm-col-pin);
   background: transparent;
   color: inherit;
-  border: 1px solid var(--core-grid-border-color);
+  border: 1px solid var(--my-grid-border-color);
   border-radius: 4px;
   padding: 2px 6px;
 }
@@ -396,27 +396,27 @@ export const baseStyles = `
   gap: 8px;
   margin-top: 10px;
   padding-top: 8px;
-  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, var(--core-grid-bg) 16px);
-  border-top: 1px solid var(--core-grid-border-color);
+  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, var(--my-grid-bg) 16px);
+  border-top: 1px solid var(--my-grid-border-color);
 }
 .column-manager .cm-actions button {
   background: transparent;
-  border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  border: 1px solid var(--my-grid-border-color);
+  color: var(--my-grid-header-color);
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
 }
 .column-manager .cm-actions button:hover {
-  border-color: var(--core-grid-accent);
-  color: var(--core-grid-accent);
+  border-color: var(--my-grid-accent);
+  color: var(--my-grid-accent);
 }
 
 .pin-button {
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--core-grid-header-color);
+  color: var(--my-grid-header-color);
   padding: 2px;
   border-radius: 4px;
   display: inline-flex;
@@ -438,14 +438,14 @@ export const baseStyles = `
 
 .pin-button.active {
   opacity: 1;
-  color: var(--core-grid-pin-color);
+  color: var(--my-grid-pin-color);
 }
 
 .filter-popover {
   position: absolute;
-  background: var(--core-grid-filter-bg);
-  color: var(--core-grid-filter-color);
-  border: 1px solid var(--core-grid-filter-border);
+  background: var(--my-grid-filter-bg);
+  color: var(--my-grid-filter-color);
+  border: 1px solid var(--my-grid-filter-border);
   border-radius: 6px;
   padding: 16px 16px 12px 12px;
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.4);
@@ -462,7 +462,7 @@ export const baseStyles = `
   height: 22px;
   border: none;
   background: transparent;
-  color: var(--core-grid-filter-color);
+  color: var(--my-grid-filter-color);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -470,14 +470,14 @@ export const baseStyles = `
 }
 
 .filter-close-button:hover {
-  color: var(--core-grid-accent);
+  color: var(--my-grid-accent);
 }
 
 .pin-popover {
   position: absolute;
-  background: var(--core-grid-pin-popover-bg);
-  color: var(--core-grid-pin-popover-color);
-  border: 1px solid var(--core-grid-pin-popover-border);
+  background: var(--my-grid-pin-popover-bg);
+  color: var(--my-grid-pin-popover-color);
+  border: 1px solid var(--my-grid-pin-popover-border);
   border-radius: 6px;
   padding: 6px;
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35);
@@ -491,37 +491,37 @@ export const baseStyles = `
 
 .pin-popover button {
   background: transparent;
-  border: 1px solid var(--core-grid-pin-popover-border);
-  color: var(--core-grid-pin-popover-color);
+  border: 1px solid var(--my-grid-pin-popover-border);
+  color: var(--my-grid-pin-popover-color);
   padding: 4px 8px;
   border-radius: 4px;
-  font-size: var(--core-grid-font-size);
+  font-size: var(--my-grid-font-size);
   text-align: left;
   cursor: pointer;
 }
 
 .pin-popover button:hover {
-  border-color: var(--core-grid-accent);
-  color: var(--core-grid-accent);
+  border-color: var(--my-grid-accent);
+  color: var(--my-grid-accent);
 }
 
 .filter-title {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--core-grid-filter-color);
+  color: var(--my-grid-filter-color);
   margin-bottom: 6px;
 }
 
 .filter-popover input,
 .filter-popover select {
   width: 100%;
-  background: var(--core-grid-row-bg);
-  border: 1px solid var(--core-grid-filter-border);
+  background: var(--my-grid-row-bg);
+  border: 1px solid var(--my-grid-filter-border);
   border-radius: 4px;
-  color: var(--core-grid-filter-color);
+  color: var(--my-grid-filter-color);
   padding: 6px;
-  font-size: var(--core-grid-font-size);
+  font-size: var(--my-grid-font-size);
   box-sizing: border-box;
 }
 
@@ -534,8 +534,8 @@ export const baseStyles = `
 
 .filter-actions button {
   background: transparent;
-  border: 1px solid var(--core-grid-filter-border);
-  color: var(--core-grid-filter-color);
+  border: 1px solid var(--my-grid-filter-border);
+  color: var(--my-grid-filter-color);
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
@@ -560,8 +560,8 @@ export const baseStyles = `
 .filter-checkbox-list {
   max-height: 220px;
   overflow: auto;
-  background: var(--core-grid-row-bg);
-  border: 1px solid var(--core-grid-filter-border);
+  background: var(--my-grid-row-bg);
+  border: 1px solid var(--my-grid-filter-border);
   border-radius: 4px;
   padding: 4px;
   text-align: left;
@@ -586,14 +586,14 @@ export const baseStyles = `
   justify-content: flex-start;
   gap: 8px;
   padding: 4px 2px;
-  font-size: var(--core-grid-font-size);
-  color: var(--core-grid-filter-color);
+  font-size: var(--my-grid-font-size);
+  color: var(--my-grid-filter-color);
   text-align: left;
 }
 
 .filter-checkbox-item input,
 .filter-option-item input {
-  accent-color: var(--core-grid-accent);
+  accent-color: var(--my-grid-accent);
   margin: 0;
 }
 
@@ -606,10 +606,10 @@ export const baseStyles = `
 
 .filter-inline-actions button {
   flex: 1;
-  border: 1px solid var(--core-grid-filter-border);
+  border: 1px solid var(--my-grid-filter-border);
   border-radius: 4px;
   background: transparent;
-  color: var(--core-grid-filter-color);
+  color: var(--my-grid-filter-color);
   padding: 4px 6px;
   cursor: pointer;
 }
@@ -646,13 +646,13 @@ export const baseStyles = `
   display: flex;
   align-items: stretch;
   min-height: 32px;
-  border-bottom: 1px solid var(--core-grid-border-color);
-  background: var(--core-grid-row-bg);
+  border-bottom: 1px solid var(--my-grid-border-color);
+  background: var(--my-grid-row-bg);
   position: relative;
 }
 
 .grid-row.group-row {
-  background: var(--core-grid-group-bg);
+  background: var(--my-grid-group-bg);
   font-weight: 600;
 }
 
@@ -678,7 +678,7 @@ export const baseStyles = `
   width: 20px;
   height: 20px;
   line-height: 1;
-  color: var(--core-grid-group-caret-color);
+  color: var(--my-grid-group-caret-color);
 }
 
 .detail-caret {
@@ -690,7 +690,7 @@ export const baseStyles = `
   margin-right: 6px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--core-grid-group-caret-color);
+  color: var(--my-grid-group-caret-color);
   cursor: pointer;
   padding: 0;
 }
@@ -698,13 +698,13 @@ export const baseStyles = `
 
 .group-label {
   font-weight: 600;
-  color: var(--core-grid-group-label-color);
+  color: var(--my-grid-group-label-color);
 }
 .detail-row .detail-container {
-  background: var(--core-grid-detail-bg);
-  border: 1px solid var(--core-grid-detail-border);
-  border-radius: var(--core-grid-detail-radius);
-  padding: var(--core-grid-detail-padding);
+  background: var(--my-grid-detail-bg);
+  border: 1px solid var(--my-grid-detail-border);
+  border-radius: var(--my-grid-detail-radius);
+  padding: var(--my-grid-detail-padding);
 }
 .grid-cell.detail-with-caret {
   display: flex;
@@ -722,22 +722,22 @@ export const baseStyles = `
   justify-content: center;
 }
 .grid-root[data-detail-density="compact"] .detail-row .detail-container {
-  padding: calc(var(--core-grid-detail-padding) * 0.5);
+  padding: calc(var(--my-grid-detail-padding) * 0.5);
 }
 .grid-root[data-detail-density="relaxed"] .detail-row .detail-container {
-  padding: calc(var(--core-grid-detail-padding) * 1.5);
+  padding: calc(var(--my-grid-detail-padding) * 1.5);
 }
 .detail-row.detail-fade-in {
-  animation: core-grid-detail-fade-in var(--core-grid-detail-anim-in, 200ms) ease-out;
+  animation: my-grid-detail-fade-in var(--my-grid-detail-anim-in, 200ms) ease-out;
 }
 .detail-row.detail-fade-out {
-  animation: core-grid-detail-fade-out var(--core-grid-detail-anim-out, 160ms) ease-in forwards;
+  animation: my-grid-detail-fade-out var(--my-grid-detail-anim-out, 160ms) ease-in forwards;
 }
-@keyframes core-grid-detail-fade-in {
+@keyframes my-grid-detail-fade-in {
   from { opacity: 0; transform: translateY(-2px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes core-grid-detail-fade-out {
+@keyframes my-grid-detail-fade-out {
   from { opacity: 1; transform: translateY(0); }
   to { opacity: 0; transform: translateY(-2px); }
 }
@@ -750,23 +750,23 @@ export const baseStyles = `
 }
 .detail-skeleton .line {
   height: 10px;
-  background: var(--core-grid-detail-skeleton-color);
-  border-radius: var(--core-grid-detail-skeleton-radius);
+  background: var(--my-grid-detail-skeleton-color);
+  border-radius: var(--my-grid-detail-skeleton-radius);
 }
 .detail-skeleton .line.wide { width: 80%; }
 .detail-skeleton .line.mid { width: 60%; }
 .detail-skeleton .line.narrow { width: 40%; }
 .row-fade-in {
-  animation: core-grid-row-fade-in 0.26s ease-out;
+  animation: my-grid-row-fade-in 0.26s ease-out;
 }
 .row-fade-out {
-  animation: core-grid-row-fade-out 0.22s ease-in;
+  animation: my-grid-row-fade-out 0.22s ease-in;
 }
-@keyframes core-grid-row-fade-in {
+@keyframes my-grid-row-fade-in {
   from { opacity: 0; transform: translateY(-2px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes core-grid-row-fade-out {
+@keyframes my-grid-row-fade-out {
   from { opacity: 1; transform: translateY(0); }
   to { opacity: 0; transform: translateY(-2px); }
 }
@@ -775,33 +775,33 @@ export const baseStyles = `
   flex-direction: column;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--core-grid-group-panel-border);
-  background: var(--core-grid-group-panel-bg);
+  border-bottom: 1px solid var(--my-grid-group-panel-border);
+  background: var(--my-grid-group-panel-bg);
   flex-shrink: 0;
 }
 .group-panel-filter {
   width: 100%;
-  background: var(--core-grid-row-bg);
-  border: 1px solid var(--core-grid-filter-border);
+  background: var(--my-grid-row-bg);
+  border: 1px solid var(--my-grid-filter-border);
   border-radius: 4px;
-  color: var(--core-grid-filter-color);
+  color: var(--my-grid-filter-color);
   padding: 6px 8px;
-  font-size: var(--core-grid-font-size);
+  font-size: var(--my-grid-font-size);
   box-sizing: border-box;
 }
 .group-panel-dropzone {
   min-height: 36px;
   padding: 6px;
-  border: 1px dashed var(--core-grid-group-dropzone-border);
+  border: 1px dashed var(--my-grid-group-dropzone-border);
   border-radius: 6px;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  color: var(--core-grid-group-placeholder-color);
+  color: var(--my-grid-group-placeholder-color);
 }
 .group-panel-dropzone.drag-over {
-  border-color: var(--core-grid-group-chip-hover-border);
+  border-color: var(--my-grid-group-chip-hover-border);
   box-shadow: 0 0 0 2px rgba(26, 209, 165, 0.2);
 }
 .group-panel-placeholder {
@@ -812,9 +812,9 @@ export const baseStyles = `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--core-grid-group-chip-bg);
-  border: 1px solid var(--core-grid-group-chip-border);
-  color: var(--core-grid-group-chip-color);
+  background: var(--my-grid-group-chip-bg);
+  border: 1px solid var(--my-grid-group-chip-border);
+  color: var(--my-grid-group-chip-color);
   border-radius: 14px;
   padding: 3px 8px;
   font-size: 12px;
@@ -827,8 +827,8 @@ export const baseStyles = `
   opacity: 0.85;
 }
 .group-panel-chip:hover {
-  border-color: var(--core-grid-group-chip-hover-border);
-  color: var(--core-grid-group-chip-hover-border);
+  border-color: var(--my-grid-group-chip-hover-border);
+  color: var(--my-grid-group-chip-hover-border);
 }
 .group-panel-chip button {
   background: transparent;
@@ -843,8 +843,8 @@ export const baseStyles = `
   display: flex;
   align-items: stretch;
   min-height: 32px;
-  border-bottom: 1px solid var(--core-grid-border-color);
-  background: var(--core-grid-row-bg);
+  border-bottom: 1px solid var(--my-grid-border-color);
+  background: var(--my-grid-row-bg);
   position: relative;
   width: max-content;
   min-width: 100%;
@@ -852,31 +852,31 @@ export const baseStyles = `
 .grid-header .pinned-left,
 .grid-header .pinned-right {
   position: sticky;
-  background: var(--core-grid-header-bg);
+  background: var(--my-grid-header-bg);
   z-index: 6;
 }
 
 .grid-row .pinned-left,
 .grid-row .pinned-right {
   position: sticky;
-  background-color: var(--core-grid-row-bg);
+  background-color: var(--my-grid-row-bg);
   z-index: 5;
   flex-shrink: 0;
 }
 
 .grid-row:nth-child(even) .pinned-left,
 .grid-row:nth-child(even) .pinned-right {
-  background-color: var(--core-grid-row-alt-bg);
+  background-color: var(--my-grid-row-alt-bg);
 }
 
 .grid-row.selected .pinned-left,
 .grid-row.selected .pinned-right {
-  background-color: var(--core-grid-row-selected-bg);
+  background-color: var(--my-grid-row-selected-bg);
 }
 
 .grid-row.selected:hover .pinned-left,
 .grid-row.selected:hover .pinned-right {
-  background-color: var(--core-grid-row-selected-bg);
+  background-color: var(--my-grid-row-selected-bg);
 }
 
 .grid-row .pinned-left,
@@ -893,15 +893,15 @@ export const baseStyles = `
 
 /* Avoid any transparency under the pinned area of group rows during horizontal scroll */
 .grid-root[data-grouping="true"] .grid-row.group-row .pinned-left {
-  background-color: var(--core-grid-group-pinned-bg, var(--core-grid-row-bg));
+  background-color: var(--my-grid-group-pinned-bg, var(--my-grid-row-bg));
 }
 
 /* Slight visual differentiation for the group selector (without breaking alignment) */
 .grid-root[data-grouping="true"] .grid-row.group-row .selection-cell {
-  box-shadow: inset 0 0 0 1px var(--core-grid-border-color);
+  box-shadow: inset 0 0 0 1px var(--my-grid-border-color);
 }
 .grid-root[data-grouping="true"] .grid-row.group-row .selection-checkbox {
-  outline: 1px solid var(--core-grid-accent);
+  outline: 1px solid var(--my-grid-accent);
   outline-offset: -1px;
 }
 
@@ -916,30 +916,30 @@ export const baseStyles = `
 }
 
 .grid-row:nth-child(even) {
-  background: var(--core-grid-row-alt-bg);
+  background: var(--my-grid-row-alt-bg);
 }
 
 .grid-row.selected {
-  outline: 1px solid var(--core-grid-accent);
-  background: var(--core-grid-row-selected-bg);
+  outline: 1px solid var(--my-grid-accent);
+  background: var(--my-grid-row-selected-bg);
 }
 
 .grid-row:focus {
-  outline: 1px solid var(--core-grid-accent);
+  outline: 1px solid var(--my-grid-accent);
   outline-offset: -1px;
 }
 
 .grid-row:hover {
-  background: var(--core-grid-row-hover-bg);
+  background: var(--my-grid-row-hover-bg);
 }
 
 .grid-row:hover .pinned-left,
 .grid-row:hover .pinned-right {
-  background-color: var(--core-grid-row-hover-bg);
+  background-color: var(--my-grid-row-hover-bg);
 }
 
 .grid-row.selected:hover {
-  background: var(--core-grid-row-selected-bg);
+  background: var(--my-grid-row-selected-bg);
 }
 
 .selection-column,
@@ -987,8 +987,8 @@ export const baseStyles = `
 .grid-cell {
   flex: 1;
   padding: 6px 8px;
-  font-size: var(--core-grid-font-size);
-  border-right: 1px solid var(--core-grid-border-color);
+  font-size: var(--my-grid-font-size);
+  border-right: 1px solid var(--my-grid-border-color);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1013,23 +1013,23 @@ export const baseStyles = `
 }
 
 .grid-infinite-loading {
-  padding: var(--core-grid-spacing-sm) var(--core-grid-spacing-md);
+  padding: var(--my-grid-spacing-sm) var(--my-grid-spacing-md);
   text-align: center;
-  font-size: var(--core-grid-font-size);
-  line-height: var(--core-grid-line-height);
-  color: var(--core-grid-header-color);
-  border-top: 1px solid var(--core-grid-border-color);
-  background: var(--core-grid-bg);
+  font-size: var(--my-grid-font-size);
+  line-height: var(--my-grid-line-height);
+  color: var(--my-grid-header-color);
+  border-top: 1px solid var(--my-grid-border-color);
+  background: var(--my-grid-bg);
 }
 
 .grid-frozen-top {
   display: flex;
   flex-direction: column;
   position: sticky;
-  top: var(--core-grid-header-height, 48px);
+  top: var(--my-grid-header-height, 48px);
   z-index: 4;
-  background: var(--core-grid-row-bg);
-  border-bottom: 2px solid var(--core-grid-accent);
+  background: var(--my-grid-row-bg);
+  border-bottom: 2px solid var(--my-grid-accent);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   overflow-x: auto;
   overflow-y: hidden;
@@ -1046,19 +1046,19 @@ export const baseStyles = `
 }
 
 .grid-frozen-top .grid-row {
-  background: var(--core-grid-row-bg);
+  background: var(--my-grid-row-bg);
 }
 
 .selection-rubber-band {
   position: absolute;
-  border: 1px dashed var(--core-grid-accent);
-  background: color-mix(in srgb, var(--core-grid-accent) 18%, transparent);
+  border: 1px dashed var(--my-grid-accent);
+  background: color-mix(in srgb, var(--my-grid-accent) 18%, transparent);
   pointer-events: none;
   z-index: 15;
 }
 
 .grid-cell.cell-active {
-  outline: 2px solid var(--core-grid-accent);
+  outline: 2px solid var(--my-grid-accent);
   outline-offset: -2px;
 }
 
@@ -1068,8 +1068,8 @@ export const baseStyles = `
   bottom: 1px;
   width: 8px;
   height: 8px;
-  background: var(--core-grid-accent);
-  border: 1px solid var(--core-grid-bg);
+  background: var(--my-grid-accent);
+  border: 1px solid var(--my-grid-bg);
   cursor: crosshair;
   z-index: 2;
 }
@@ -1077,11 +1077,11 @@ export const baseStyles = `
 .grid-footer {
   display: flex;
   position: relative;
-  background: var(--core-grid-header-bg);
-  border-top: 1px solid var(--core-grid-border-color);
-  font-size: var(--core-grid-font-size);
+  background: var(--my-grid-header-bg);
+  border-top: 1px solid var(--my-grid-border-color);
+  font-size: var(--my-grid-font-size);
   font-weight: 600;
-  color: var(--core-grid-header-color);
+  color: var(--my-grid-header-color);
   flex-shrink: 0;
 }
 
@@ -1107,7 +1107,7 @@ export const baseStyles = `
   align-items: center;
   padding: 8px 12px;
   box-sizing: border-box;
-  border-right: 1px solid var(--core-grid-border-color);
+  border-right: 1px solid var(--my-grid-border-color);
 }
 
 .grid-footer-cell:last-child {
@@ -1119,16 +1119,16 @@ export const baseStyles = `
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-top: 1px solid var(--core-grid-border-color);
-  font-size: var(--core-grid-font-size);
+  border-top: 1px solid var(--my-grid-border-color);
+  font-size: var(--my-grid-font-size);
   gap: 12px;
   flex-shrink: 0;
 }
 
 .grid-pagination button {
   background: transparent;
-  border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  border: 1px solid var(--my-grid-border-color);
+  color: var(--my-grid-header-color);
   padding: 4px 8px;
   cursor: pointer;
   border-radius: 4px;
@@ -1136,8 +1136,8 @@ export const baseStyles = `
 
 .grid-pagination select {
   background: transparent;
-  border: 1px solid var(--core-grid-border-color);
-  color: var(--core-grid-header-color);
+  border: 1px solid var(--my-grid-border-color);
+  color: var(--my-grid-header-color);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -1146,7 +1146,7 @@ export const baseStyles = `
   font-size: 11px;
   color: #b0b9d0;
   padding: 4px 12px;
-  border-top: 1px solid var(--core-grid-border-color);
+  border-top: 1px solid var(--my-grid-border-color);
   background: rgba(255, 255, 255, 0.03);
   max-height: 120px;
   overflow: auto;

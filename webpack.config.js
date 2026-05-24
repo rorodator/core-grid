@@ -11,7 +11,7 @@ export default (env = {}, argv = {}) => {
     entry: './src/index.js',
     output: {
       path: path.resolve(__dirname, 'dist'),
-      filename: isProd ? 'core-grid.js' : 'core-grid.debug.js',
+      filename: isProd ? 'my-grid.js' : 'my-grid.debug.js',
       library: { type: 'module' },
       module: true,
       chunkFormat: 'module',

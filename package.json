@@ -1,17 +1,17 @@
 {
-  "name": "core-grid",
+  "name": "my-grid",
   "version": "1.0.0",
-  "description": "CustomElement core-grid riche inspirée des besoins MyGRID",
-  "main": "dist/core-grid.js",
+  "description": "CustomElement my-grid riche inspirée des besoins MyGRID",
+  "main": "dist/my-grid.js",
   "type": "module",
   "scripts": {
-    "build": "webpack --mode production && cp dist/core-grid.js dist/core-grid.debug.js",
+    "build": "webpack --mode production && cp dist/my-grid.js dist/my-grid.debug.js",
     "dev": "webpack serve --mode development",
     "demo": "webpack serve --mode development",
     "lint": "eslint src demo tests --ext .js",
     "test": "jest",
     "docs": "jsdoc -c jsdoc.json",
-    "doc:prepare": "npm run build && mkdir -p doc/assets/vendor && cp dist/core-grid.js doc/assets/vendor/core-grid.js",
+    "doc:prepare": "npm run build && mkdir -p doc/assets/vendor && cp dist/my-grid.js doc/assets/vendor/my-grid.js",
     "doc:serve": "npx --yes serve doc -l 4173"
   },
   "keywords": [],
